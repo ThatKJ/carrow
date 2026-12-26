@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  /* Carrow Design System — Warm Paper & Ink */
+  /* Carrow Visual Identity — Editorial Paper, Architectural Ink & Forest Seal */
+  --bg-paper: #f7f6f2;
   --bg-canvas: #fafaf9;
   --bg-surface: #ffffff;
-  --bg-subtle: #f5f5f4;
-  --bg-muted: #e7e5e4;
-  --border: #e7e5e4;
-  --border-strong: #d6d3d1;
+  --bg-subtle: #f3f2ed;
+  --border: #e5e3dc;
+  --border-strong: #d4d1c7;
   --ink-primary: #141413;
   --ink-secondary: #57534e;
   --ink-muted: #78716c;
+  --seal-forest: #0f5132;
   --accent: #1d4ed8;
   --accent-emerald: #047857;
   --accent-violet: #6d28d9;
@@ -30,14 +31,17 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Consistent accessible focus ring across interactive controls */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #1d4ed8;
+  outline: 2px solid #0f5132;
   outline-offset: 2px;
+}
+
+.font-display {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
 }
 
 .font-mono-data {
@@ -48,7 +52,7 @@ textarea:focus-visible {
 @keyframes subtle-fade {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -57,7 +61,27 @@ textarea:focus-visible {
 }
 
 .animate-subtle {
-  animation: subtle-fade 0.18s ease-out;
+  animation: subtle-fade 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.interactive-lift {
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.interactive-lift:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -14px rgba(20, 20, 19, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-subtle,
+  .interactive-lift {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 @media print {

@@ -20,12 +20,15 @@ import { CarrowLogo } from "./logo";
 import { CommandPalette } from "./command-palette";
 import type { SessionUser } from "@/lib/types";
 
-const NAV = [
-  { href: "/app", label: "Overview", icon: LayoutGrid, exact: true },
+const PRIMARY_NAV = [
+  { href: "/app", label: "Today", icon: LayoutGrid, exact: true },
   { href: "/app/inbox", label: "Inbox", icon: Inbox },
   { href: "/app/cases", label: "Cases", icon: Briefcase },
   { href: "/app/approvals", label: "Approvals", icon: ShieldCheck },
-  { href: "/app/analytics", label: "ROI & Analytics", icon: BarChart3 },
+];
+
+const WORKSPACE_NAV = [
+  { href: "/app/analytics", label: "Reports", icon: BarChart3 },
   { href: "/app/audit", label: "Audit Trail", icon: FileSearch },
   { href: "/app/settings", label: "Settings", icon: Settings },
 ];
@@ -76,10 +79,10 @@ export function AppShell({
 
       <div className="px-3 pt-3 pb-2 space-y-2">
         <div className="px-2.5 py-2 rounded-lg border border-stone-200 bg-stone-50/70">
-          <div className="text-[12.5px] font-medium text-stone-900 truncate" title={user.orgName}>
+          <div className="text-[12.5px] font-medium text-stone-900 leading-snug line-clamp-2" title={user.orgName}>
             {user.orgName}
           </div>
-          <div className="text-[11px] text-stone-500 capitalize truncate">
+          <div className="text-[11px] text-stone-500 capitalize mt-0.5">
             {user.role}
           </div>
         </div>
@@ -97,28 +100,55 @@ export function AppShell({
         </button>
       </div>
 
-      <nav className="flex-1 px-2.5 py-2 space-y-0.5 overflow-y-auto" aria-label="Workspace">
-        {NAV.map((item) => {
-          const active = item.exact
-            ? pathname === item.href
-            : pathname.startsWith(item.href);
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileNavOpen(false)}
-              className={`flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] transition-colors ${
-                active
-                  ? "bg-zinc-900 text-white font-medium"
-                  : "text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/60"
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
+      <nav className="flex-1 px-2.5 py-2 space-y-4 overflow-y-auto" aria-label="Workspace">
+        <div className="space-y-0.5">
+          {PRIMARY_NAV.map((item) => {
+            const active = item.exact
+              ? pathname === item.href
+              : pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileNavOpen(false)}
+                className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors ${
+                  active
+                    ? "bg-[#141413] text-white font-medium"
+                    : "text-stone-600 hover:text-stone-950 hover:bg-stone-100"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+
+        <div className="space-y-0.5 pt-2 border-t border-stone-100">
+          <div className="px-2.5 pb-1 text-[10.5px] font-medium uppercase tracking-wider text-stone-400">
+            Workspace
+          </div>
+          {WORKSPACE_NAV.map((item) => {
+            const active = pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileNavOpen(false)}
+                className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors ${
+                  active
+                    ? "bg-stone-200/80 text-stone-950 font-medium"
+                    : "text-stone-500 hover:text-stone-950 hover:bg-stone-100"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
       </nav>
 
       <div className="p-3 border-t border-zinc-200/80">

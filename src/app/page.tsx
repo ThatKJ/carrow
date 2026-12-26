@@ -1,45 +1,38 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  FileCheck2,
-  Link2,
-  ShieldAlert,
-  Lock,
-  ScanText,
-  CheckCircle2,
-} from "lucide-react";
+import { ArrowRight, Lock, Check, ShieldCheck } from "lucide-react";
 import { CarrowLogo } from "@/components/logo";
+import { LandingInteractiveDemo } from "@/components/landing-interactive-demo";
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-white text-zinc-950">
+    <div className="min-h-screen bg-[#F7F6F2] text-[#141413]">
       {/* Header */}
-      <header className="sticky top-0 z-20 bg-white/90 backdrop-blur border-b border-zinc-200/80">
-        <div className="max-w-[1160px] mx-auto px-6 h-14 flex items-center justify-between">
-          <Link href="/">
+      <header className="sticky top-0 z-20 bg-[#F7F6F2]/90 backdrop-blur border-b border-[#E5E3DC]">
+        <div className="max-w-[1140px] mx-auto px-6 h-15 flex items-center justify-between">
+          <Link href="/" className="focus:outline-none">
             <CarrowLogo size={24} />
           </Link>
-          <nav className="hidden md:flex items-center gap-6 text-[13px] text-zinc-600">
-            <a href="#workflow" className="hover:text-zinc-950 transition-colors">
-              Workflow
+          <nav className="hidden md:flex items-center gap-7 text-[13px] text-[#57534E]">
+            <a href="#lifecycle" className="hover:text-[#141413] transition-colors">
+              How it works
             </a>
-            <a href="#security" className="hover:text-zinc-950 transition-colors">
-              Security
-            </a>
-            <a href="#comparison" className="hover:text-zinc-950 transition-colors">
+            <a href="#why" className="hover:text-[#141413] transition-colors">
               Why Carrow
+            </a>
+            <a href="#security" className="hover:text-[#141413] transition-colors">
+              Trust &amp; Security
             </a>
           </nav>
           <div className="flex items-center gap-2.5">
             <Link
               href="/login"
-              className="px-3 py-1.5 text-[13px] font-medium text-zinc-700 hover:text-zinc-950 transition-colors"
+              className="px-3 py-1.5 text-[13px] font-medium text-[#57534E] hover:text-[#141413] transition-colors"
             >
               Sign in
             </Link>
             <Link
               href="/signup"
-              className="px-3.5 py-1.5 rounded-md bg-zinc-950 text-white text-[13px] font-medium hover:bg-zinc-800 transition-colors"
+              className="px-4 py-1.5 rounded-lg bg-[#141413] text-white text-[13px] font-medium hover:bg-stone-800 transition-colors"
             >
               Open workspace
             </Link>
@@ -48,224 +41,181 @@ export default function LandingPage() {
       </header>
 
       {/* Hero */}
-      <section className="max-w-[1160px] mx-auto px-6 pt-20 pb-16">
-        <div className="max-w-[720px]">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md border border-zinc-200 bg-zinc-50 text-[12px] text-zinc-600 mb-6">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-            Correspondence Execution Platform · Local-first OCR + Case Engine
+      <section className="max-w-[1140px] mx-auto px-6 pt-18 sm:pt-24 pb-16">
+        <div className="max-w-[780px]">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[#E5E3DC] bg-white text-[12px] text-[#57534E] mb-6">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#0F5132]" />
+            Correspondence Execution Platform · Built for Commercial Property Operations
           </div>
-          <h1 className="text-[42px] md:text-[56px] leading-[1.05] font-semibold tracking-[-0.035em] text-zinc-950">
-            Every document becomes a case. Every case gets closed.
+
+          <h1 className="font-display text-[44px] sm:text-[62px] leading-[1.03] font-medium tracking-[-0.025em] text-[#141413]">
+            Every document becomes a case.{" "}
+            <span className="italic text-[#0F5132]">
+              Every case gets closed — with proof.
+            </span>
           </h1>
-          <p className="mt-5 text-[17px] leading-[1.6] text-zinc-600 max-w-[600px]">
-            Carrow turns messy PDFs, scans, notices, invoices, and handwritten
-            paperwork into linked cases — grounds every extracted field to the
-            original scan, chases missing proof via zero-login TaskLinks, and
-            gates consequential actions behind human approval.
+
+          <p className="mt-6 text-[17px] sm:text-[18px] leading-[1.6] text-[#57534E] max-w-[610px]">
+            Incoming mail, expired vendor COIs, municipal citations, lease addenda,
+            and revised invoices shouldn&apos;t live in scattered inboxes. Carrow
+            extracts source-cited facts, chases missing documents with zero-login
+            links, and enforces human sign-off before closure.
           </p>
+
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/signup"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-zinc-950 text-white text-[14px] font-medium hover:bg-zinc-800 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#141413] text-white text-[14px] font-medium hover:bg-stone-800 transition-colors"
             >
               Start free workspace
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               href="/login"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-zinc-200 bg-white text-zinc-800 text-[14px] font-medium hover:bg-zinc-50 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[#D4D1C7] bg-white text-[#141413] text-[14px] font-medium hover:bg-[#FAFAF9] transition-colors"
             >
-              Explore synthetic demo
+              Try Property Management demo
             </Link>
           </div>
-          <p className="mt-3 text-[12px] text-zinc-500 font-mono-data">
-            Demo runs 100% locally with synthetic correspondence. No cloud keys required.
-          </p>
         </div>
 
-        {/* Crisp Product Preview Frame */}
-        <div className="mt-14 rounded-xl border border-zinc-200 bg-zinc-50 p-2 shadow-sm">
-          <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
-            <div className="h-9 px-4 border-b border-zinc-200 bg-zinc-50 flex items-center justify-between text-[11px] font-mono-data text-zinc-500">
-              <span>CRW-2026-0002 · Insurance Claim — Northshore Properties</span>
-              <span className="text-emerald-700">Evidence grounded · 3/4 fields verified</span>
-            </div>
-            <div className="grid md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-zinc-200">
-              <div className="md:col-span-7 p-6 bg-zinc-50/40">
-                <div className="rounded-md border border-zinc-200 bg-white p-5 space-y-3 text-[12px] text-zinc-700">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <div className="font-semibold text-zinc-950">NORTHSHORE PROPERTIES LLC</div>
-                      <div className="text-zinc-500">Commercial Claims Desk</div>
-                    </div>
-                    <div className="px-2 py-0.5 border border-blue-500 bg-blue-50 text-blue-800 font-mono-data text-[11px] rounded">
-                      Ref: CLM-88412
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-zinc-100 leading-relaxed">
-                    Submitting formal water-damage claim for Building B, Suite 204.
-                    Estimated remediation total{" "}
-                    <span className="px-1.5 py-0.5 rounded border border-blue-500 bg-blue-50 text-blue-900 font-mono-data">
-                      USD 14,850.00
-                    </span>
-                    . Response requested before{" "}
-                    <span className="px-1.5 py-0.5 rounded border border-amber-500 bg-amber-50 text-amber-900 font-mono-data">
-                      2027-01-12
-                    </span>
-                    .
-                  </div>
-                  <div className="pt-2 text-[11px] text-zinc-400 font-mono-data">
-                    page 1 · tesseract TSV bounding-box overlay active
-                  </div>
-                </div>
-              </div>
-              <div className="md:col-span-5 p-5 space-y-3">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                  Next deterministic actions
-                </div>
-                <div className="flex items-start gap-2.5 text-[13px] p-2.5 rounded-md border border-zinc-200">
-                  <ScanText className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-medium text-zinc-900">Fields grounded to scan</div>
-                    <div className="text-[12px] text-zinc-500">Low-confidence values pause for review.</div>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2.5 text-[13px] p-2.5 rounded-md border border-violet-200 bg-violet-50/50">
-                  <Link2 className="w-4 h-4 text-violet-700 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-medium text-zinc-900">TaskLink sent to claimant</div>
-                    <div className="text-[12px] text-zinc-600">Zero-login upload for missing photos & signature.</div>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2.5 text-[13px] p-2.5 rounded-md border border-emerald-200 bg-emerald-50/40">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 mt-0.5 shrink-0" />
-                  <div>
-                    <div className="font-medium text-zinc-900">Approval & SHA-256 receipt</div>
-                    <div className="text-[12px] text-zinc-600">Every reply gated; hash-chained audit trail.</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+        {/* Interactive 4-Step Live Case Showcase */}
+        <div id="lifecycle" className="mt-14">
+          <LandingInteractiveDemo />
         </div>
       </section>
 
-      {/* Workflow */}
-      <section id="workflow" className="border-t border-zinc-200 bg-zinc-50/60">
-        <div className="max-w-[1160px] mx-auto px-6 py-20">
-          <div className="max-w-[540px] mb-12">
-            <h2 className="text-[28px] font-semibold tracking-[-0.025em]">
-              Extraction is a commodity. Closing the case isn&apos;t.
+      {/* Architectural 3-Column Pillars (Hairline Editorial Grid) */}
+      <section className="border-t border-[#E5E3DC] bg-white">
+        <div className="max-w-[1140px] mx-auto px-6 py-20">
+          <div className="max-w-[580px] mb-12">
+            <div className="text-[11.5px] font-semibold uppercase tracking-widest text-[#0F5132] mb-2">
+              Simple on the surface. Powerful underneath.
+            </div>
+            <h2 className="font-display text-[32px] sm:text-[40px] leading-[1.1] font-medium tracking-[-0.02em] text-[#141413]">
+              OCR stops at text. Carrow finishes the work.
             </h2>
-            <p className="mt-2.5 text-[15px] text-zinc-600">
-              OCR APIs stop at JSON. Enterprise mailrooms take months to deploy.
-              Carrow runs the entire correspondence lifecycle in one focused workspace.
-            </p>
           </div>
-          <div className="grid md:grid-cols-3 gap-5">
+
+          <div className="grid md:grid-cols-3 border-t border-[#E5E3DC] divide-y md:divide-y-0 md:divide-x divide-[#E5E3DC]">
             {[
               {
-                icon: FileCheck2,
-                title: "1. Ground every field",
-                body: "Upload PDFs, images, or batch scans — or POST to /api/ingest. Every extracted reference, date, and amount maps directly to its page and pixel bounding box.",
+                num: "01",
+                title: "Source-cited facts, never blind AI",
+                body: "Every extracted amount, deadline, and reference number highlights directly on the original scan. Conflicting values across documents are flagged before anyone approves payment.",
               },
               {
-                icon: Link2,
-                title: "2. Chase outsiders with TaskLinks",
-                body: "Missing a signature or supporting photo? Send one expiring, zero-login URL. External uploads land straight inside the parent case timeline.",
+                num: "02",
+                title: "Zero-login, zero-fee external links",
+                body: "Stop losing weeks to vendor compliance portals that frustrate local contractors. Send one expiring TaskLink—vendors upload their COI or W-9 from any phone in 30 seconds.",
               },
               {
-                icon: ShieldAlert,
-                title: "3. Quarantine & approve",
-                body: "Documents are treated as untrusted data. Prompt-injection payloads trigger quarantine; outbound responses always pause for human approval.",
+                num: "03",
+                title: "Server-enforced closure & audit proof",
+                body: "Suspicious override attempts are quarantined automatically. Cases cannot close while approvals are pending, and every completed case exports a hash-chained evidence dossier.",
               },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.title}
-                  className="p-5 rounded-lg border border-zinc-200 bg-white"
-                >
-                  <Icon className="w-5 h-5 text-zinc-900 mb-3" strokeWidth={1.7} />
-                  <h3 className="text-[15px] font-semibold text-zinc-950">
-                    {item.title}
-                  </h3>
-                  <p className="mt-1.5 text-[13.5px] leading-[1.6] text-zinc-600">
-                    {item.body}
-                  </p>
+            ].map((p) => (
+              <div key={p.num} className="py-7 md:px-7 first:md:pl-0 last:md:pr-0">
+                <div className="font-mono-data text-[12px] text-[#78716C] mb-3">
+                  {p.num}
                 </div>
-              );
-            })}
+                <h3 className="text-[16px] font-semibold text-[#141413] tracking-[-0.01em]">
+                  {p.title}
+                </h3>
+                <p className="mt-2.5 text-[14px] leading-[1.65] text-[#57534E]">
+                  {p.body}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Comparison */}
-      <section id="comparison" className="max-w-[1160px] mx-auto px-6 py-20">
-        <h2 className="text-[24px] font-semibold tracking-[-0.025em] mb-6">
-          Where Carrow sits
-        </h2>
-        <div className="overflow-x-auto rounded-lg border border-zinc-200">
-          <table className="w-full text-left text-[13px]">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-600">
-              <tr>
-                <th className="py-3 px-4 font-medium">Capability</th>
-                <th className="py-3 px-4 font-medium">OCR / IDP APIs</th>
-                <th className="py-3 px-4 font-medium">Legacy Mailroom / ECM</th>
-                <th className="py-3 px-4 font-semibold text-zinc-950">Carrow</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200">
-              {[
-                ["Pixel-grounded field extraction", "Usually", "Varies", "Built-in TSV bbox"],
-                ["Linked multi-document cases", "No", "Complex add-on", "Native"],
-                ["Zero-login external TaskLinks", "No", "No", "Native"],
-                ["Prompt-injection quarantine", "Rare", "No", "Deterministic gate"],
-                ["SHA-256 hash-chained audit ledger", "No", "Proprietary", "Verifiable in UI"],
-                ["Setup time for mid-market ops", "DIY code", "3–12 months", "Minutes"],
-              ].map(([cap, a, b, c]) => (
-                <tr key={cap}>
-                  <td className="py-3 px-4 font-medium text-zinc-900">{cap}</td>
-                  <td className="py-3 px-4 text-zinc-500">{a}</td>
-                  <td className="py-3 px-4 text-zinc-500">{b}</td>
-                  <td className="py-3 px-4 font-medium text-zinc-950">{c}</td>
+      {/* Honest Comparison */}
+      <section id="why" className="border-t border-[#E5E3DC] bg-[#F7F6F2]">
+        <div className="max-w-[1140px] mx-auto px-6 py-20">
+          <div className="max-w-[560px] mb-10">
+            <h2 className="font-display text-[30px] sm:text-[36px] leading-[1.12] font-medium tracking-[-0.02em]">
+              Built for the gap between your PMS, your inbox, and your vendors.
+            </h2>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-[#E5E3DC] bg-white">
+            <table className="w-full text-left text-[13px]">
+              <thead className="bg-[#FAFAF9] border-b border-[#E5E3DC] text-[#57534E]">
+                <tr>
+                  <th className="py-3.5 px-5 font-medium">Operational Capability</th>
+                  <th className="py-3.5 px-4 font-medium">Vendor Portals (VendorShield / NetVendor)</th>
+                  <th className="py-3.5 px-4 font-medium">OCR / IDP APIs</th>
+                  <th className="py-3.5 px-5 font-semibold text-[#0F5132]">Carrow</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#E5E3DC]">
+                {[
+                  ["Handles COIs, municipal notices, leases & AP in one place", "Vendor COIs only", "Extraction only", "Yes — unified case engine"],
+                  ["Zero-login, zero-fee vendor & tenant uploads", "Portal login / vendor fees", "No", "Native TaskLinks"],
+                  ["Cross-document contradiction detection", "No", "No", "Automatic on linked docs"],
+                  ["Server-enforced approval & quarantine gates", "Rigid auto-reject", "No", "Human-in-the-loop gates"],
+                  ["Exportable hash-chained completion proof", "No", "No", "Verifiable SHA-256 trail"],
+                  ["Time to deploy for mid-market teams", "Weeks of onboarding", "DIY engineering", "Minutes via Workflow Packs"],
+                ].map(([cap, a, b, c]) => (
+                  <tr key={cap}>
+                    <td className="py-3.5 px-5 font-medium text-[#141413]">{cap}</td>
+                    <td className="py-3.5 px-4 text-[#78716C]">{a}</td>
+                    <td className="py-3.5 px-4 text-[#78716C]">{b}</td>
+                    <td className="py-3.5 px-5 font-medium text-[#141413]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-[#0F5132] shrink-0" />
+                        {c}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      {/* Security Honesty */}
-      <section id="security" className="border-t border-zinc-200 bg-zinc-50/60">
-        <div className="max-w-[1160px] mx-auto px-6 py-14 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="max-w-[640px]">
-            <div className="inline-flex items-center gap-2 text-[12px] font-medium text-zinc-700 mb-2">
+      {/* Transparent Security & Readiness */}
+      <section id="security" className="border-t border-[#E5E3DC] bg-white">
+        <div className="max-w-[1140px] mx-auto px-6 py-16 flex flex-col md:flex-row md:items-center justify-between gap-8">
+          <div className="max-w-[660px] space-y-2.5">
+            <div className="inline-flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[#0F5132]">
               <Lock className="w-3.5 h-3.5" />
-              Security & Compliance Honesty
+              Engineering Trust &amp; Transparency
             </div>
-            <p className="text-[14px] leading-[1.6] text-zinc-600">
-              Carrow implements tenant isolation, <code className="font-mono-data text-[12px]">scrypt</code>{" "}
-              password hashing, signed <code className="font-mono-data text-[12px]">HttpOnly</code>{" "}
-              sessions, hashed TaskLink tokens, untrusted-document scanning, and a
-              verifiable SHA-256 audit chain. Carrow is currently{" "}
-              <strong className="text-zinc-900">pre-SOC 2 Type II</strong> — use synthetic
-              data for demos and controlled pilots only.
+            <p className="text-[14.5px] leading-[1.65] text-[#57534E]">
+              Carrow runs local-first extraction by default (zero silent cloud AI egress),
+              PostgreSQL Row-Level Security on a non-superuser role, private tenant-scoped
+              S3 storage, signed sessions, and a verifiable SHA-256 audit chain. Carrow is
+              currently <strong className="text-[#141413]">pre-SOC 2 Type II</strong>—built
+              for controlled shadow pilots with clear data-handling controls.
             </p>
           </div>
-          <Link
-            href="/signup"
-            className="shrink-0 px-4 py-2 rounded-md bg-zinc-950 text-white text-[13px] font-medium hover:bg-zinc-800 transition-colors"
-          >
-            Launch workspace
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <Link
+              href="/login"
+              className="px-4 py-2.5 rounded-lg border border-[#D4D1C7] bg-white text-[#141413] text-[13.5px] font-medium hover:bg-[#FAFAF9] transition-colors"
+            >
+              Sign in to demo
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#141413] text-white text-[13.5px] font-medium hover:bg-stone-800 transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Create workspace
+            </Link>
+          </div>
         </div>
       </section>
 
-      <footer className="border-t border-zinc-200 py-8 px-6 text-[12px] text-zinc-500">
-        <div className="max-w-[1160px] mx-auto flex flex-wrap items-center justify-between gap-4">
+      {/* Footer */}
+      <footer className="border-t border-[#E5E3DC] bg-[#F7F6F2]">
+        <div className="max-w-[1140px] mx-auto px-6 py-8 flex flex-wrap items-center justify-between gap-4 text-[12px] text-[#78716C]">
           <CarrowLogo size={18} />
-          <span>Synthetic demo environment · No external cloud egress by default · Dec 2026</span>
+          <span>Every document becomes a case. Every case gets closed — with proof.</span>
         </div>
       </footer>
     </div>

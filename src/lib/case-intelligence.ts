@@ -1,6 +1,25 @@
 import { getDb } from "./db";
 import type { RuntimeDbClient } from "./runtime-db";
 
+function formatCurrencyIfMatched(raw: string): string {
+  const m = raw.match(/^(USD|EUR|GBP|INR)\s+([0-9]+(?:\.[0-9]+)?)$/i);
+  if (!m) return raw;
+  const num = Number(m[2]);
+  if (!Number.isFinite(num)) return raw;
+  const sym =
+    m[1].toUpperCase() === "USD"
+      ? "$"
+      : m[1].toUpperCase() === "EUR"
+        ? "€"
+        : m[1].toUpperCase() === "GBP"
+          ? "£"
+          : "₹";
+  return `${sym}${num.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export async function findNearDuplicateDocumentAsync(
   db: RuntimeDbClient,
   orgId: string,
@@ -91,7 +110,7 @@ export async function detectCaseContradictionsAsync(
         })),
         severity: fieldKey === "amount" || fieldKey === "deadline_date" ? "high" : "warning",
         summary: `Conflicting ${group.label.toLowerCase()} across case documents: ${group.entries
-          .map((e) => `${e.value} (${e.filename})`)
+          .map((e) => `${formatCurrencyIfMatched(e.value)} (${e.filename})`)
           .join(" vs. ")}.`,
       });
     }
@@ -236,7 +255,7 @@ export function detectCaseContradictions(
         })),
         severity: fieldKey === "amount" || fieldKey === "deadline_date" ? "high" : "warning",
         summary: `Conflicting ${group.label.toLowerCase()} across case documents: ${group.entries
-          .map((e) => `${e.value} (${e.filename})`)
+          .map((e) => `${formatCurrencyIfMatched(e.value)} (${e.filename})`)
           .join(" vs. ")}.`,
       });
     }

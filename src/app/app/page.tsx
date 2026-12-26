@@ -162,7 +162,7 @@ export default function CommandCentrePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-stone-950">
-            Overview
+            Today
           </h1>
           <p className="text-[13px] text-stone-500 mt-0.5">
             Everything that arrived, what is waiting on people, and what needs your decision today.

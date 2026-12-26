@@ -319,17 +319,19 @@ export default function CaseDetailPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => setShowLinkForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-violet-200 bg-violet-50 text-violet-800 text-[12.5px] font-medium hover:bg-violet-100 cursor-pointer"
-          >
-            <Link2 className="w-3.5 h-3.5" /> New TaskLink
-          </button>
+          {c.status !== "closed" && (
+            <button
+              onClick={() => setShowLinkForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-800 text-[12.5px] font-medium hover:bg-violet-100 cursor-pointer"
+            >
+              <Link2 className="w-3.5 h-3.5" /> New TaskLink
+            </button>
+          )}
           <a
             href={`/api/cases/${c.id}/export`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-zinc-700 text-[12.5px] hover:bg-zinc-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 text-[12.5px] hover:bg-stone-50"
           >
-            <Download className="w-3.5 h-3.5" /> Export JSON
+            <Download className="w-3.5 h-3.5" /> Export proof
           </a>
         </div>
       </div>
@@ -396,26 +398,41 @@ export default function CaseDetailPage() {
             Create Zero-Login External TaskLink
           </div>
           <div className="grid md:grid-cols-3 gap-3">
-            <input
-              required
-              value={linkTitle}
-              onChange={(e) => setLinkTitle(e.target.value)}
-              placeholder="Request title"
-              className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[13px]"
-            />
-            <input
-              value={linkRecipient}
-              onChange={(e) => setLinkRecipient(e.target.value)}
-              placeholder="Recipient name"
-              className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[13px]"
-            />
-            <input
-              type="email"
-              value={linkEmail}
-              onChange={(e) => setLinkEmail(e.target.value)}
-              placeholder="Recipient email (optional)"
-              className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[13px]"
-            />
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                Request title
+              </label>
+              <input
+                required
+                value={linkTitle}
+                onChange={(e) => setLinkTitle(e.target.value)}
+                placeholder="e.g., Updated Certificate of Insurance"
+                className="w-full px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                Recipient name
+              </label>
+              <input
+                value={linkRecipient}
+                onChange={(e) => setLinkRecipient(e.target.value)}
+                placeholder="Vendor or tenant name"
+                className="w-full px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                Recipient email (optional)
+              </label>
+              <input
+                type="email"
+                value={linkEmail}
+                onChange={(e) => setLinkEmail(e.target.value)}
+                placeholder="vendor@example.com"
+                className="w-full px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px]"
+              />
+            </div>
           </div>
           <textarea
             rows={3}
@@ -498,6 +515,14 @@ export default function CaseDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {assistant.nextAction.type === "resolve_contradiction" && documents[0] && (
+              <Link
+                href={`/app/documents/${documents[0].id}`}
+                className="px-3.5 py-1.5 rounded-lg bg-rose-700 text-white text-[12.5px] font-medium hover:bg-rose-800"
+              >
+                Inspect conflicting doc →
+              </Link>
+            )}
             {assistant.nextAction.type === "decide_approval" && (
               <Link
                 href="/app/approvals"
@@ -596,8 +621,8 @@ export default function CaseDetailPage() {
             </div>
           )}
 
-          {/* Missing Info + Next Steps */}
-          {(missingItems.length > 0 || suggestedSteps.length > 0) && (
+          {/* Missing Info + Next Steps (hidden once case is sealed/closed) */}
+          {c.status !== "closed" && (missingItems.length > 0 || suggestedSteps.length > 0) && (
             <div className="grid md:grid-cols-2 gap-4">
               <div className="p-4 rounded-lg border border-zinc-200 bg-white">
                 <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
@@ -629,8 +654,9 @@ export default function CaseDetailPage() {
             </div>
           )}
 
-          {/* Outbound Response Draft */}
-          <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3">
+          {/* Outbound Response Draft (hidden once case is closed) */}
+          {c.status !== "closed" && (
+          <div className="p-4 rounded-xl border border-stone-200 bg-white space-y-3">
             <div className="flex items-center justify-between">
               <div className="text-[13px] font-semibold text-zinc-900">
                 Outbound Response Draft
@@ -655,12 +681,13 @@ export default function CaseDetailPage() {
               <button
                 onClick={sendForApproval}
                 disabled={!draft.trim()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-950 text-white text-[12.5px] font-medium hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#141413] text-white text-[12.5px] font-medium hover:bg-stone-800 cursor-pointer disabled:opacity-50"
               >
-                <Send className="w-3.5 h-3.5" /> Route to Approval Centre
+                <Send className="w-3.5 h-3.5" /> Route for approval
               </button>
             </div>
           </div>
+          )}
 
           {/* Linked Documents */}
           <div className="rounded-lg border border-zinc-200 overflow-hidden">

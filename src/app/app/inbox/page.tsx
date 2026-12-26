@@ -290,7 +290,7 @@ export default function InboxPage() {
                           href={`/app/documents/${d.id}`}
                           className="font-medium text-stone-950 hover:text-blue-700 transition-colors flex items-center gap-2"
                         >
-                          <span className="truncate max-w-[300px]">
+                          <span className="truncate max-w-[420px]">
                             {d.case_title || d.filename}
                           </span>
                           {d.duplicate_of_id && (

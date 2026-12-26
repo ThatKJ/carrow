@@ -159,8 +159,11 @@ export default function ApprovalsPage() {
                     <div className="text-[12.5px] text-zinc-700">{a.rationale}</div>
                   )}
                   {a.evidence_summary && (
-                    <div className="p-2.5 rounded-md border border-zinc-200 bg-zinc-50 font-mono-data text-[11.5px] text-zinc-700 whitespace-pre-wrap">
-                      {a.evidence_summary}
+                    <div className="p-2.5 rounded-lg border border-stone-200 bg-stone-50 text-[12px] text-stone-700 whitespace-pre-wrap">
+                      {a.evidence_summary
+                        .replace(/\[prompt_injection_override\]/g, "• Suspicious instruction override:")
+                        .replace(/\[auto_approval_bypass\]/g, "• Attempted approval bypass:")
+                        .replace(/\[exfiltration_attempt\]/g, "• Suspicious data export command:")}
                     </div>
                   )}
 

@@ -85,7 +85,10 @@ export function formatDisplayValue(raw: string | null | undefined): string {
       })}`;
     }
   }
-  if (/^[a-z]+_[a-z_]+$/.test(raw)) {
+  if (/^[a-z]+_[a-z_]+$/.test(raw) || HUMAN_LABELS[raw.toLowerCase()]) {
+    return humanizeLabel(raw);
+  }
+  if (raw === "invoice" || raw === "claim" || raw === "complaint" || raw === "correspondence") {
     return humanizeLabel(raw);
   }
   return raw;
