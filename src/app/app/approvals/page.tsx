@@ -74,11 +74,11 @@ export default function ApprovalsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-zinc-950">
-            Human Approval Centre
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-stone-950">
+            Approvals
           </h1>
-          <p className="text-[13px] text-zinc-500 mt-0.5">
-            Outbound correspondence, consequential actions, and security-quarantined documents require explicit human sign-off.
+          <p className="text-[13px] text-stone-500 mt-0.5">
+            Review outbound replies and security-held documents before anything goes out.
           </p>
         </div>
         <select
@@ -168,8 +168,8 @@ export default function ApprovalsPage() {
                     <>
                       {!isQuarantine && (
                         <div>
-                          <label className="block text-[11px] uppercase tracking-wider text-zinc-500 mb-1">
-                            Editable proposed message / payload
+                          <label className="block text-[11px] font-medium uppercase tracking-wider text-stone-500 mb-1">
+                            Draft reply (editable before approving)
                           </label>
                           <textarea
                             rows={4}
@@ -180,8 +180,13 @@ export default function ApprovalsPage() {
                                 [a.id]: e.target.value,
                               }))
                             }
-                            className="w-full px-3 py-2 rounded-md border border-zinc-200 bg-white text-[12.5px] font-mono-data"
+                            className="w-full px-3 py-2 rounded-lg border border-stone-200 bg-white text-[12.5px] leading-relaxed"
                           />
+                        </div>
+                      )}
+                      {isQuarantine && (
+                        <div className="p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-[12px] text-amber-950">
+                          <strong>Security hold:</strong> Choose <strong>Block &amp; Archive</strong> if this file is untrusted, or <strong>Release from Quarantine</strong> (Admin/Owner only) to allow normal review.
                         </div>
                       )}
                       <div className="flex flex-wrap items-center gap-2">
@@ -190,21 +195,44 @@ export default function ApprovalsPage() {
                           onChange={(e) =>
                             setNotes((prev) => ({ ...prev, [a.id]: e.target.value }))
                           }
-                          placeholder="Decision note (required to reject)…"
-                          className="flex-1 min-w-[220px] px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
+                          placeholder={
+                            isQuarantine
+                              ? "Reason for blocking or releasing…"
+                              : "Decision note (required to reject)…"
+                          }
+                          className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[12.5px]"
                         />
-                        <button
-                          onClick={() => decide(a.id, "rejected")}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-200 bg-white text-rose-700 text-[12.5px] font-medium hover:bg-rose-50 cursor-pointer"
-                        >
-                          <XCircle className="w-3.5 h-3.5" /> Reject
-                        </button>
-                        <button
-                          onClick={() => decide(a.id, "approved")}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-950 text-white text-[12.5px] font-medium hover:bg-zinc-800 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Approve & Record
-                        </button>
+                        {isQuarantine ? (
+                          <>
+                            <button
+                              onClick={() => decide(a.id, "approved")}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-950 text-[12.5px] font-medium hover:bg-amber-100 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Release from Quarantine
+                            </button>
+                            <button
+                              onClick={() => decide(a.id, "rejected")}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-700 text-white text-[12.5px] font-medium hover:bg-rose-800 cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" /> Block &amp; Archive
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => decide(a.id, "rejected")}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-700 text-[12.5px] font-medium hover:bg-rose-50 cursor-pointer"
+                            >
+                              <XCircle className="w-3.5 h-3.5" /> Reject
+                            </button>
+                            <button
+                              onClick={() => decide(a.id, "approved")}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#141413] text-white text-[12.5px] font-medium hover:bg-stone-800 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Approve Draft
+                            </button>
+                          </>
+                        )}
                       </div>
                     </>
                   ) : (

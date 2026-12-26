@@ -386,3 +386,27 @@ test("workflow packs and Case Execution Assistant compute deterministic advisory
   assert.equal(adviceTaskLink.nextAction.type, "send_tasklink");
   assert.equal(adviceTaskLink.slaRisk.status, "on_track");
 });
+
+test("async retention purge executes cleanly and records audit event", async () => {
+  const { runRetentionPurgeForOrg } = await import("../src/lib/retention.ts");
+  const db = getDb();
+  const orgId = generateId("org");
+  const now = new Date().toISOString();
+  db.prepare("INSERT INTO organisations (id, name, slug, default_retention_days, created_at) VALUES (?, ?, ?, 30, ?)").run(
+    orgId,
+    "Retention Test Org",
+    `ret-${orgId}`,
+    now
+  );
+
+  const out = await runRetentionPurgeForOrg({
+    orgId,
+    actorLabel: "Admin",
+    overrideDays: 30,
+  });
+  assert.equal(out.purgedDocuments, 0);
+  const evt = db
+    .prepare("SELECT action FROM audit_events WHERE org_id = ? AND action = 'retention.purge_executed'")
+    .get(orgId);
+  assert.ok(evt);
+});

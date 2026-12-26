@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { UploadCloud, Search, AlertTriangle, Copy } from "lucide-react";
-import { StatusBadge, formatDateTime } from "@/components/status-badge";
+import { UploadCloud, Search, AlertTriangle, Copy, SlidersHorizontal } from "lucide-react";
+import { StatusBadge, formatDateTime, humanizeLabel } from "@/components/status-badge";
+import { PageSkeleton, EmptyState, AlertBanner } from "@/components/ui";
 
 interface DocRow {
   id: string;
@@ -23,6 +24,7 @@ interface DocRow {
   security_flags_json: string;
   case_id: string | null;
   case_number: string | null;
+  case_title?: string | null;
   created_at: string;
 }
 
@@ -78,7 +80,6 @@ export default function InboxPage() {
       const results = (json.results ?? []) as Array<{
         filename: string;
         ok: boolean;
-        status?: string;
         securityFlagged?: boolean;
         duplicateOfId?: string | null;
         error?: string;
@@ -89,9 +90,9 @@ export default function InboxPage() {
       const failMsgs = results.filter((r) => !r.ok).map((r) => `${r.filename}: ${r.error}`);
 
       setUploadMsg(
-        `Processed ${okCount}/${results.length} file(s)` +
-          (flagCount ? ` · ${flagCount} quarantined` : "") +
-          (dupCount ? ` · ${dupCount} duplicate(s) detected` : "")
+        `Processed ${okCount} of ${results.length} ${results.length === 1 ? "file" : "files"}` +
+          (flagCount ? ` · ${flagCount} held in quarantine` : "") +
+          (dupCount ? ` · ${dupCount} duplicate detected` : "")
       );
       if (failMsgs.length > 0) setUploadErr(failMsgs.join(" | "));
       await loadDocs();
@@ -104,28 +105,35 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-zinc-950">
-            Document Inbox
+          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-stone-950">
+            Inbox
           </h1>
-          <p className="text-[13px] text-zinc-500 mt-0.5">
-            Upload PDFs, images, or correspondence batches for local OCR, bbox grounding, and case creation.
+          <p className="text-[13px] text-stone-500 mt-0.5">
+            Drop letters, COIs, PDFs, or emails—Carrow reads key facts and opens a case automatically.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[12px]">
-          <span className="text-zinc-500">Pipeline:</span>
-          <select
-            value={pipelineMode}
-            onChange={(e) =>
-              setPipelineMode(e.target.value as "carrow_hybrid" | "tesseract_basic")
-            }
-            className="px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white font-mono-data text-[12px]"
-          >
-            <option value="carrow_hybrid">carrow_hybrid (TSV bbox)</option>
-            <option value="tesseract_basic">tesseract_basic (baseline)</option>
-          </select>
-        </div>
+
+        <details className="text-[12px] text-stone-600">
+          <summary className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 cursor-pointer list-none">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-stone-400" />
+            Advanced
+          </summary>
+          <div className="mt-2 p-2.5 rounded-lg border border-stone-200 bg-white shadow-sm flex items-center gap-2">
+            <span className="text-stone-500">Extraction engine:</span>
+            <select
+              value={pipelineMode}
+              onChange={(e) =>
+                setPipelineMode(e.target.value as "carrow_hybrid" | "tesseract_basic")
+              }
+              className="px-2 py-1 rounded border border-stone-200 bg-white text-[12px]"
+            >
+              <option value="carrow_hybrid">Carrow Standard (evidence highlights)</option>
+              <option value="tesseract_basic">Plain OCR baseline</option>
+            </select>
+          </div>
+        </details>
       </div>
 
       {/* Dropzone */}
@@ -140,20 +148,20 @@ export default function InboxPage() {
           setDragActive(false);
           handleFiles(e.dataTransfer.files);
         }}
-        className={`flex flex-col items-center justify-center gap-1.5 p-7 rounded-xl border border-dashed transition-colors cursor-pointer ${
+        className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-xl border border-dashed transition-colors cursor-pointer text-center ${
           dragActive
             ? "border-blue-600 bg-blue-50/50"
-            : "border-zinc-300 bg-zinc-50/70 hover:bg-zinc-100/70"
+            : "border-stone-300 bg-white hover:bg-stone-50"
         }`}
       >
-        <UploadCloud className="w-6 h-6 text-zinc-500" />
-        <span className="text-[13.5px] font-medium text-zinc-900">
+        <UploadCloud className="w-6 h-6 text-stone-400" />
+        <span className="text-[13.5px] font-medium text-stone-900">
           {uploading
-            ? "Validating, rasterizing & extracting correspondence…"
-            : "Drop PDF, PNG, JPG, WEBP, TXT, or EML files here — or click to browse"}
+            ? "Reading documents and creating cases…"
+            : "Drop PDFs, scans, photos, or emails here — or click to upload"}
         </span>
-        <span className="text-[11.5px] text-zinc-500">
-          Up to 20 files per batch · 20 MB max/file · Magic-byte verified · SHA-256 deduplicated
+        <span className="text-[11.5px] text-stone-500">
+          Up to 20 files at once · Automatic duplicate detection & security screening
         </span>
         <input
           type="file"
@@ -168,36 +176,28 @@ export default function InboxPage() {
         />
       </label>
 
-      {uploadMsg && (
-        <div className="p-3 rounded-md border border-emerald-200 bg-emerald-50 text-[12.5px] text-emerald-800">
-          {uploadMsg}
-        </div>
-      )}
-      {uploadErr && (
-        <div className="p-3 rounded-md border border-rose-200 bg-rose-50 text-[12.5px] text-rose-700">
-          {uploadErr}
-        </div>
-      )}
+      {uploadMsg && <AlertBanner tone="success">{uploadMsg}</AlertBanner>}
+      {uploadErr && <AlertBanner tone="error">{uploadErr}</AlertBanner>}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[220px] max-w-[340px]">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="relative flex-1 min-w-[200px] sm:max-w-[340px]">
+          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search filename, OCR text, or case #…"
-            className="w-full pl-8 pr-3 py-1.5 rounded-md border border-zinc-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+            placeholder="Search documents or case #…"
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[13px]"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
+          className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[12.5px]"
         >
           <option value="all">All statuses</option>
-          <option value="extracted">Extracted</option>
           <option value="needs_review">Needs review</option>
+          <option value="extracted">Ready</option>
           <option value="verified">Verified</option>
           <option value="quarantined">Quarantined</option>
           <option value="failed">Failed</option>
@@ -205,122 +205,158 @@ export default function InboxPage() {
         <select
           value={securityFilter}
           onChange={(e) => setSecurityFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
+          className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[12.5px]"
         >
-          <option value="all">All security states</option>
-          <option value="flagged">Security flagged only</option>
+          <option value="all">All items</option>
+          <option value="flagged">Security alerts only</option>
         </select>
       </div>
 
-      {/* Table */}
-      <div className="rounded-lg border border-zinc-200 overflow-x-auto">
-        <table className="w-full text-left text-[13px]">
-          <thead className="bg-zinc-50 border-b border-zinc-200 text-[11.5px] uppercase tracking-wider text-zinc-500">
-            <tr>
-              <th className="py-2.5 px-4 font-medium">Document</th>
-              <th className="py-2.5 px-3 font-medium">Status</th>
-              <th className="py-2.5 px-3 font-medium">Intent / Lang</th>
-              <th className="py-2.5 px-3 font-medium">Conf</th>
-              <th className="py-2.5 px-3 font-medium">Case</th>
-              <th className="py-2.5 px-3 font-medium">Channel</th>
-              <th className="py-2.5 px-4 font-medium text-right">Received</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-200">
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="py-10 text-center text-zinc-500">
-                  Loading documents…
-                </td>
-              </tr>
-            ) : docs.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="py-10 text-center text-zinc-500">
-                  No documents match your filter.
-                </td>
-              </tr>
-            ) : (
-              docs.map((d) => {
-                const flags = JSON.parse(d.security_flags_json || "[]") as Array<{
-                  code: string;
-                }>;
-                return (
-                  <tr key={d.id} className="hover:bg-zinc-50/70 transition-colors">
-                    <td className="py-2.5 px-4">
-                      <Link
-                        href={`/app/documents/${d.id}`}
-                        className="font-medium text-zinc-950 hover:text-blue-700 transition-colors flex items-center gap-2"
-                      >
-                        <span className="truncate max-w-[260px]">{d.filename}</span>
-                        {d.duplicate_of_id && (
-                          <span
-                            title="Exact SHA-256 duplicate"
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-[10px] font-mono-data text-zinc-600"
-                          >
-                            <Copy className="w-2.5 h-2.5" /> DUP
-                          </span>
-                        )}
-                        {flags.length > 0 && (
-                          <span
-                            title="Security flag detected"
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-mono-data text-rose-700"
-                          >
-                            <AlertTriangle className="w-2.5 h-2.5" /> FLAG
-                          </span>
-                        )}
-                      </Link>
-                      <div className="text-[11px] text-zinc-400 font-mono-data">
-                        {d.page_count}p · {Math.round(d.byte_size / 1024)} KB ·{" "}
-                        {d.processing_ms}ms
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <StatusBadge value={d.status} />
-                    </td>
-                    <td className="py-2.5 px-3 text-[12px] text-zinc-600">
-                      <span className="capitalize">
-                        {(d.intent || "—").replace(/_/g, " ")}
-                      </span>
-                      <span className="ml-1.5 font-mono-data text-[10.5px] uppercase text-zinc-400">
-                        {d.language || "?"}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono-data text-[12px]">
-                      <span
-                        className={
-                          d.overall_confidence >= 0.72
-                            ? "text-emerald-700"
-                            : "text-amber-700"
-                        }
-                      >
-                        {Math.round(d.overall_confidence * 100)}%
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono-data text-[12px]">
-                      {d.case_id ? (
+      {loading ? (
+        <PageSkeleton rows={5} />
+      ) : docs.length === 0 ? (
+        <EmptyState
+          title="No documents found"
+          description="Try clearing your filters or upload a new letter, COI, or invoice above."
+        />
+      ) : (
+        <>
+          {/* Mobile Card Layout (zero horizontal overflow) */}
+          <div className="md:hidden space-y-2.5">
+            {docs.map((d) => {
+              const flags = JSON.parse(d.security_flags_json || "[]") as Array<{ code: string }>;
+              return (
+                <div
+                  key={d.id}
+                  className="p-3.5 rounded-xl border border-stone-200 bg-white space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      href={`/app/documents/${d.id}`}
+                      className="text-[13.5px] font-medium text-stone-950 leading-snug break-words min-w-0"
+                    >
+                      {d.case_title || humanizeLabel(d.intent)}
+                    </Link>
+                    <StatusBadge value={d.status} />
+                  </div>
+                  <div className="text-[11.5px] text-stone-500 truncate font-mono-data">
+                    {d.filename}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-stone-500">
+                    <div className="flex items-center gap-2">
+                      {d.case_id && (
                         <Link
                           href={`/app/cases/${d.case_id}`}
-                          className="text-blue-700 hover:underline"
+                          className="font-mono-data text-blue-700 font-medium"
                         >
                           {d.case_number}
                         </Link>
-                      ) : (
-                        <span className="text-zinc-400">—</span>
                       )}
-                    </td>
-                    <td className="py-2.5 px-3 text-[12px] capitalize text-zinc-500">
-                      {d.channel}
-                    </td>
-                    <td className="py-2.5 px-4 text-right text-[11.5px] text-zinc-500 whitespace-nowrap">
-                      {formatDateTime(d.created_at)}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                      <span>· {humanizeLabel(d.channel)}</span>
+                      {flags.length > 0 && (
+                        <span className="text-rose-700 font-medium">· Security alert</span>
+                      )}
+                    </div>
+                    <span>{formatDateTime(d.created_at)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block rounded-xl border border-stone-200 bg-white overflow-x-auto">
+            <table className="w-full text-left text-[13px]">
+              <thead className="bg-stone-50/80 border-b border-stone-200 text-[11px] uppercase tracking-wider text-stone-500">
+                <tr>
+                  <th className="py-2.5 px-4 font-medium">Correspondence</th>
+                  <th className="py-2.5 px-3 font-medium">Status</th>
+                  <th className="py-2.5 px-3 font-medium">Category</th>
+                  <th className="py-2.5 px-3 font-medium">Confidence</th>
+                  <th className="py-2.5 px-3 font-medium">Case</th>
+                  <th className="py-2.5 px-3 font-medium">Source</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Received</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {docs.map((d) => {
+                  const flags = JSON.parse(d.security_flags_json || "[]") as Array<{
+                    code: string;
+                  }>;
+                  return (
+                    <tr key={d.id} className="hover:bg-stone-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <Link
+                          href={`/app/documents/${d.id}`}
+                          className="font-medium text-stone-950 hover:text-blue-700 transition-colors flex items-center gap-2"
+                        >
+                          <span className="truncate max-w-[300px]">
+                            {d.case_title || d.filename}
+                          </span>
+                          {d.duplicate_of_id && (
+                            <span
+                              title="Duplicate copy"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-[10px] font-medium text-stone-600"
+                            >
+                              <Copy className="w-2.5 h-2.5" /> Duplicate
+                            </span>
+                          )}
+                          {flags.length > 0 && (
+                            <span
+                              title="Security alert"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-medium text-rose-700"
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" /> Alert
+                            </span>
+                          )}
+                        </Link>
+                        <div className="text-[11px] text-stone-400 font-mono-data mt-0.5">
+                          {d.filename} · {d.page_count} {d.page_count === 1 ? "page" : "pages"}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <StatusBadge value={d.status} />
+                      </td>
+                      <td className="py-3 px-3 text-[12.5px] text-stone-700">
+                        {humanizeLabel(d.intent)}
+                      </td>
+                      <td className="py-3 px-3 font-mono-data text-[12px]">
+                        <span
+                          className={
+                            d.overall_confidence >= 0.72
+                              ? "text-emerald-700"
+                              : "text-amber-700"
+                          }
+                        >
+                          {Math.round(d.overall_confidence * 100)}%
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 font-mono-data text-[12px]">
+                        {d.case_id ? (
+                          <Link
+                            href={`/app/cases/${d.case_id}`}
+                            className="text-blue-700 hover:underline font-medium"
+                          >
+                            {d.case_number}
+                          </Link>
+                        ) : (
+                          <span className="text-stone-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-[12px] text-stone-600">
+                        {humanizeLabel(d.channel)}
+                      </td>
+                      <td className="py-3 px-4 text-right text-[11.5px] text-stone-500 whitespace-nowrap">
+                        {formatDateTime(d.created_at)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }

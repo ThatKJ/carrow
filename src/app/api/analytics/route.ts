@@ -116,7 +116,7 @@ export async function GET() {
         completedTaskLinks,
         slaComplianceRate,
         contradictionsDetected,
-        estimatedFollowUpsAvoided: Math.round(completedTaskLinks * 2.5 + closedCases * 1.5),
+        estimatedFollowUpsAvoided: completedTaskLinks * 3,
         estimatedHoursSaved: Number(((totalDocs * 12 + completedTaskLinks * 20) / 60).toFixed(1)),
         quarantinedDocs,
         duplicateDocs,

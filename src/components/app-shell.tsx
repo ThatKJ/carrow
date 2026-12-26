@@ -21,12 +21,12 @@ import { CommandPalette } from "./command-palette";
 import type { SessionUser } from "@/lib/types";
 
 const NAV = [
-  { href: "/app", label: "Command Centre", icon: LayoutGrid, exact: true },
-  { href: "/app/inbox", label: "Document Inbox", icon: Inbox },
+  { href: "/app", label: "Overview", icon: LayoutGrid, exact: true },
+  { href: "/app/inbox", label: "Inbox", icon: Inbox },
   { href: "/app/cases", label: "Cases", icon: Briefcase },
-  { href: "/app/approvals", label: "Approval Centre", icon: ShieldCheck },
-  { href: "/app/analytics", label: "Analytics & ROI", icon: BarChart3 },
-  { href: "/app/audit", label: "Audit Ledger", icon: FileSearch },
+  { href: "/app/approvals", label: "Approvals", icon: ShieldCheck },
+  { href: "/app/analytics", label: "ROI & Analytics", icon: BarChart3 },
+  { href: "/app/audit", label: "Audit Trail", icon: FileSearch },
   { href: "/app/settings", label: "Settings", icon: Settings },
 ];
 
@@ -75,23 +75,23 @@ export function AppShell({
       </div>
 
       <div className="px-3 pt-3 pb-2 space-y-2">
-        <div className="px-2.5 py-2 rounded-md border border-zinc-200 bg-white">
-          <div className="text-[12px] font-medium text-zinc-900 truncate">
+        <div className="px-2.5 py-2 rounded-lg border border-stone-200 bg-stone-50/70">
+          <div className="text-[12.5px] font-medium text-stone-900 truncate" title={user.orgName}>
             {user.orgName}
           </div>
-          <div className="text-[11px] text-zinc-500 font-mono-data truncate">
-            {user.role.toUpperCase()} · Tenant Isolated
+          <div className="text-[11px] text-stone-500 capitalize truncate">
+            {user.role}
           </div>
         </div>
 
         <button
           onClick={() => setPaletteOpen(true)}
-          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-[12px] text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 cursor-pointer"
+          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[12px] text-stone-500 hover:border-stone-300 hover:text-stone-900 transition-colors cursor-pointer"
         >
           <span className="inline-flex items-center gap-1.5">
-            <Search className="w-3.5 h-3.5" /> Search / Jump…
+            <Search className="w-3.5 h-3.5" /> Search…
           </span>
-          <kbd className="font-mono-data text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-500">
+          <kbd className="font-mono-data text-[10px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-500">
             ⌘K
           </kbd>
         </button>
@@ -145,13 +145,13 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-white text-zinc-950">
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#FAFAF9] text-[#141413]">
       {/* Mobile Header */}
-      <header className="md:hidden h-13 px-4 border-b border-zinc-200 flex items-center justify-between bg-white sticky top-0 z-30">
+      <header className="md:hidden h-13 px-4 border-b border-stone-200 flex items-center justify-between bg-white sticky top-0 z-30">
         <button
           onClick={() => setMobileNavOpen(true)}
           aria-label="Open navigation"
-          className="p-1.5 rounded-md border border-zinc-200 text-zinc-700"
+          className="p-1.5 rounded-md border border-stone-200 text-stone-700"
         >
           <Menu className="w-4 h-4" />
         </button>
@@ -159,7 +159,7 @@ export function AppShell({
         <button
           onClick={() => setPaletteOpen(true)}
           aria-label="Open search"
-          className="p-1.5 rounded-md border border-zinc-200 text-zinc-700"
+          className="p-1.5 rounded-md border border-stone-200 text-stone-700"
         >
           <Search className="w-4 h-4" />
         </button>
@@ -168,11 +168,11 @@ export function AppShell({
       {/* Mobile Drawer */}
       {mobileNavOpen && (
         <div
-          className="md:hidden fixed inset-0 z-40 bg-zinc-950/40 flex"
+          className="md:hidden fixed inset-0 z-40 bg-stone-950/35 flex"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
-            className="w-[260px] bg-zinc-50 h-full flex flex-col shadow-xl"
+            className="w-[260px] bg-white h-full flex flex-col shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             {sidebarContent}
@@ -181,12 +181,12 @@ export function AppShell({
       )}
 
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-[240px] shrink-0 border-r border-zinc-200 bg-zinc-50/70 flex-col sticky top-0 h-screen">
+      <aside className="hidden md:flex w-[244px] shrink-0 border-r border-stone-200 bg-white flex-col sticky top-0 h-screen">
         {sidebarContent}
       </aside>
 
-      <main className="flex-1 min-w-0 bg-white">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-5 sm:py-6 animate-subtle">
+      <main className="flex-1 min-w-0 bg-[#FAFAF9]">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-7 py-6 animate-subtle">
           {children}
         </div>
       </main>

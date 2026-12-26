@@ -31,12 +31,12 @@ interface SearchResult {
 }
 
 const QUICK_ACTIONS = [
-  { label: "Upload Correspondence", href: "/app/inbox", hint: "Inbox", icon: Inbox },
-  { label: "Review Pending Approvals", href: "/app/approvals", hint: "Approvals", icon: ShieldCheck },
-  { label: "View All Cases", href: "/app/cases", hint: "Cases", icon: Briefcase },
-  { label: "ROI & Operational Analytics", href: "/app/analytics", hint: "Analytics", icon: BarChart3 },
-  { label: "Verify Hash-Chained Audit Ledger", href: "/app/audit", hint: "Audit", icon: FileSearch },
-  { label: "Workflow Packs, API Keys & Settings", href: "/app/settings", hint: "Settings", icon: Settings },
+  { label: "Upload incoming mail or PDFs", href: "/app/inbox", hint: "Inbox", icon: Inbox },
+  { label: "Review pending approvals", href: "/app/approvals", hint: "Approvals", icon: ShieldCheck },
+  { label: "Browse all cases", href: "/app/cases", hint: "Cases", icon: Briefcase },
+  { label: "View ROI & team bottlenecks", href: "/app/analytics", hint: "Analytics", icon: BarChart3 },
+  { label: "Audit & proof history", href: "/app/audit", hint: "Audit", icon: FileSearch },
+  { label: "Workflow packs, team & settings", href: "/app/settings", hint: "Settings", icon: Settings },
 ];
 
 export function CommandPalette({
@@ -179,9 +179,9 @@ export function CommandPalette({
           </div>
         </div>
 
-        <div className="px-3.5 py-2 border-t border-zinc-100 bg-zinc-50 text-[11px] text-zinc-500 flex items-center justify-between">
+        <div className="px-3.5 py-2 border-t border-stone-100 bg-stone-50 text-[11px] text-stone-500 flex items-center justify-between">
           <span>Press Esc to close</span>
-          <span className="font-mono-data">Tenant-isolated search</span>
+          <span>Instant workspace search</span>
         </div>
       </div>
     </div>

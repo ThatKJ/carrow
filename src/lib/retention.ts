@@ -1,53 +1,68 @@
-import { getDb, withTransaction } from "./db";
-import { deletePrivateBlob } from "./storage";
-import { recordAuditEvent } from "./audit";
+import { withOrgDb } from "./runtime-db";
+import { deleteBlobAuto } from "./s3-storage";
+import { recordAuditEventAsync } from "./audit";
+import { generateId } from "./crypto-core";
 
 /**
- * Auditable retention purge for closed cases/documents older than the
- * organisation's `default_retention_days` window (DPDP / GDPR purpose limitation).
+ * Auditable, multi-tenant async retention purge for closed cases/documents older
+ * than the organisation's `default_retention_days` window (works on PostgreSQL
+ * with FORCE RLS and SQLite local dev).
  */
-export function runRetentionPurgeForOrg(params: {
+export async function runRetentionPurgeForOrg(params: {
   orgId: string;
   actorUserId?: string | null;
   actorLabel: string;
   overrideDays?: number;
-}): { purgedDocuments: number; purgedBlobs: number; cutoffIso: string } {
-  const db = getDb();
-  const org = db
-    .prepare("SELECT default_retention_days FROM organisations WHERE id = ?")
-    .get(params.orgId) as { default_retention_days: number } | undefined;
-  const days = params.overrideDays ?? org?.default_retention_days ?? 365;
-  const cutoffIso = new Date(Date.now() - days * 86400_000).toISOString();
+}): Promise<{ purgedDocuments: number; purgedBlobs: number; cutoffIso: string }> {
+  const toDelete = await withOrgDb(params.orgId, async (db) => {
+    const org = await db.get<{ default_retention_days: number }>(
+      "SELECT default_retention_days FROM organisations WHERE id = ?",
+      [params.orgId]
+    );
+    const days = params.overrideDays ?? Number(org?.default_retention_days ?? 365);
+    const cutoffIso = new Date(Date.now() - days * 86400_000).toISOString();
 
-  const expiredDocs = db
-    .prepare(`
-      SELECT d.id, d.storage_key
-      FROM documents d
-      LEFT JOIN cases c ON c.id = d.case_id AND c.org_id = d.org_id
-      WHERE d.org_id = ?
-        AND d.created_at < ?
-        AND (d.case_id IS NULL OR c.status = 'closed')
-    `)
-    .all(params.orgId, cutoffIso) as Array<{ id: string; storage_key: string }>;
+    const expiredDocs = await db.all<{ id: string; storage_key: string }>(
+      `SELECT d.id, d.storage_key
+       FROM documents d
+       LEFT JOIN cases c ON c.id = d.case_id AND c.org_id = d.org_id
+       WHERE d.org_id = ?
+         AND d.created_at < ?
+         AND (d.case_id IS NULL OR c.status = 'closed')`,
+      [params.orgId, cutoffIso]
+    );
 
-  let purgedBlobs = 0;
-  withTransaction(() => {
+    const blobKeys: string[] = [];
     for (const doc of expiredDocs) {
-      const pages = db
-        .prepare("SELECT image_storage_key FROM document_pages WHERE document_id = ? AND org_id = ?")
-        .all(doc.id, params.orgId) as Array<{ image_storage_key: string | null }>;
+      const pages = await db.all<{ image_storage_key: string | null }>(
+        "SELECT image_storage_key FROM document_pages WHERE document_id = ? AND org_id = ?",
+        [doc.id, params.orgId]
+      );
       for (const p of pages) {
         if (p.image_storage_key && p.image_storage_key !== doc.storage_key) {
-          deletePrivateBlob(p.image_storage_key);
-          purgedBlobs += 1;
+          blobKeys.push(p.image_storage_key);
         }
       }
-      deletePrivateBlob(doc.storage_key);
-      purgedBlobs += 1;
-      db.prepare("DELETE FROM documents WHERE id = ? AND org_id = ?").run(doc.id, params.orgId);
+      blobKeys.push(doc.storage_key);
+      await db.run("DELETE FROM documents WHERE id = ? AND org_id = ?", [doc.id, params.orgId]);
     }
 
-    recordAuditEvent({
+    if (db.dialect === "postgres") {
+      await db.run(
+        `INSERT INTO retention_purge_runs (id, org_id, retention_days, purged_documents, purged_blobs, executed_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          generateId("ret"),
+          params.orgId,
+          days,
+          expiredDocs.length,
+          blobKeys.length,
+          params.actorLabel,
+        ]
+      );
+    }
+
+    await recordAuditEventAsync(db, {
       orgId: params.orgId,
       actorUserId: params.actorUserId ?? null,
       actorLabel: params.actorLabel,
@@ -58,14 +73,31 @@ export function runRetentionPurgeForOrg(params: {
         retentionDays: days,
         cutoffIso,
         purgedDocuments: expiredDocs.length,
-        purgedBlobs,
+        purgedBlobs: blobKeys.length,
       },
     });
+
+    return {
+      purgedDocuments: expiredDocs.length,
+      blobKeys,
+      cutoffIso,
+    };
   });
 
+  // Delete object blobs outside DB transaction so network/disk I/O doesn't hold DB locks
+  let purgedBlobs = 0;
+  for (const key of toDelete.blobKeys) {
+    try {
+      await deleteBlobAuto(params.orgId, key);
+      purgedBlobs += 1;
+    } catch {
+      // ignore missing/already deleted blobs
+    }
+  }
+
   return {
-    purgedDocuments: expiredDocs.length,
+    purgedDocuments: toDelete.purgedDocuments,
     purgedBlobs,
-    cutoffIso,
+    cutoffIso: toDelete.cutoffIso,
   };
 }

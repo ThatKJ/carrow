@@ -37,8 +37,8 @@ export default function LoginPage() {
   }
 
   function fillDemo() {
-    setEmail("maya@northshore-demo.local");
-    setPassword("CarrowDemo!2026");
+    setEmail("maya@harborline-demo.local");
+    setPassword("CarrowProp!2026");
   }
 
   return (
@@ -105,12 +105,12 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={fillDemo}
-              className="w-full py-2 rounded-md border border-zinc-200 bg-zinc-50 text-[12.5px] font-medium text-zinc-700 hover:bg-zinc-100 transition-colors cursor-pointer"
+              className="w-full py-2 rounded-md border border-stone-200 bg-stone-50 text-[12.5px] font-medium text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
             >
-              Fill seeded synthetic demo credentials
+              Use Harborline Property demo account
             </button>
-            <p className="mt-2 text-[11px] text-zinc-400 text-center font-mono-data">
-              maya@northshore-demo.local · synthetic data only
+            <p className="mt-2 text-[11px] text-stone-400 text-center font-mono-data">
+              maya@harborline-demo.local · synthetic data only
             </p>
           </div>
         </div>

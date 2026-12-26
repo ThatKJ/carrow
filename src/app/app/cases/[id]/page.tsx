@@ -14,7 +14,12 @@ import {
   XCircle,
   AlertTriangle,
 } from "lucide-react";
-import { StatusBadge, formatDateTime, formatShortDate } from "@/components/status-badge";
+import {
+  StatusBadge,
+  formatDateTime,
+  formatShortDate,
+  formatDisplayValue,
+} from "@/components/status-badge";
 
 interface CasePayload {
   caseItem: {
@@ -188,7 +193,17 @@ export default function CaseDetailPage() {
     assistant,
   } = data;
   const missingItems = JSON.parse(c.missing_items_json || "[]") as string[];
-  const suggestedSteps = JSON.parse(c.suggested_steps_json || "[]") as string[];
+  const rawSteps = JSON.parse(c.suggested_steps_json || "[]") as string[];
+  const hasActiveLink = taskLinks.some((t) => t.status === "active");
+  const hasPendingApproval = approvals.some((a) => a.status === "pending");
+  // Dynamically hide stale steps that have already been initiated
+  const suggestedSteps = rawSteps.filter((s) => {
+    const low = s.toLowerCase();
+    if (hasActiveLink && low.includes("tasklink")) return false;
+    if (hasPendingApproval && low.includes("approval")) return false;
+    return true;
+  });
+  const conflictingKeys = new Set(contradictions.map((ct) => ct.fieldKey));
 
   async function patchCase(body: Record<string, unknown>, okMsg: string) {
     setErr(null);
@@ -454,10 +469,10 @@ export default function CaseDetailPage() {
 
       {/* Main Split */}
       {assistant && (
-        <div className="p-4 rounded-lg border border-zinc-200 bg-zinc-50/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-4 rounded-xl border border-stone-200 bg-white flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-500">
                 Next Obvious Action
               </span>
               <span
@@ -472,34 +487,38 @@ export default function CaseDetailPage() {
                 {assistant.slaRisk.label}
               </span>
             </div>
-            <div className="text-[14px] font-semibold text-zinc-950">
+            <div className="text-[14.5px] font-semibold text-stone-950">
               {assistant.nextAction.headline}
             </div>
-            <div className="text-[12px] text-zinc-600">{assistant.nextAction.detail}</div>
-            <div className="text-[10.5px] text-zinc-400 pt-0.5">{assistant.advisoryLabel}</div>
+            {assistant.nextAction.type !== "resolve_contradiction" && (
+              <div className="text-[12.5px] text-stone-600">{assistant.nextAction.detail}</div>
+            )}
+            <div className="text-[11px] text-stone-400 pt-0.5">
+              Advisory suggestion — verify against source documents below.
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {assistant.nextAction.type === "decide_approval" && (
               <Link
                 href="/app/approvals"
-                className="px-3 py-1.5 rounded-md bg-zinc-950 text-white text-[12px] font-medium hover:bg-zinc-800"
+                className="px-3.5 py-1.5 rounded-lg bg-[#141413] text-white text-[12.5px] font-medium hover:bg-stone-800"
               >
-                Open Approvals →
+                Review approval →
               </Link>
             )}
             {assistant.nextAction.type === "send_tasklink" && (
               <button
                 onClick={() => setShowLinkForm(true)}
-                className="px-3 py-1.5 rounded-md bg-violet-700 text-white text-[12px] font-medium hover:bg-violet-800 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-violet-700 text-white text-[12.5px] font-medium hover:bg-violet-800 cursor-pointer"
               >
-                Create TaskLink
+                Request missing docs
               </button>
             )}
             {(assistant.slaRisk.status === "overdue" || assistant.slaRisk.status === "at_risk") &&
               c.priority !== "critical" && (
                 <button
                   onClick={() => patchCase({ priority: "critical" }, "Escalated to Critical priority.")}
-                  className="px-3 py-1.5 rounded-md border border-rose-300 bg-white text-rose-700 text-[12px] font-medium hover:bg-rose-50 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 text-[12px] font-medium hover:bg-rose-50 cursor-pointer"
                 >
                   Escalate SLA
                 </button>
@@ -511,11 +530,11 @@ export default function CaseDetailPage() {
       {contradictions.length > 0 && (
         <div
           role="alert"
-          className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-[12.5px] text-rose-900 space-y-1"
+          className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-[12.5px] text-rose-900 space-y-1"
         >
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-            Cross-Document Contradiction Detected ({contradictions.length})
+            Conflicting values found across linked documents
           </div>
           <ul className="list-disc list-inside text-rose-800 space-y-0.5">
             {contradictions.map((ct, idx) => (
@@ -529,36 +548,50 @@ export default function CaseDetailPage() {
         <div className="lg:col-span-8 space-y-5">
           {/* Observed Facts (Evidence-Linked) */}
           {observedFields.length > 0 && (
-            <div className="p-4 rounded-lg border border-zinc-200 bg-white">
+            <div className="p-4 rounded-xl border border-stone-200 bg-white">
               <div className="flex items-center justify-between mb-2.5">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                  Observed Facts (Source-Cited)
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                  Key Facts from Documents
                 </div>
-                <span className="text-[11px] text-zinc-400">
-                  Extracted directly from linked documents
+                <span className="text-[11px] text-stone-400">
+                  Click any fact to inspect source highlight
                 </span>
               </div>
               <div className="grid sm:grid-cols-2 gap-2.5">
-                {observedFields.slice(0, 8).map((f) => (
-                  <Link
-                    key={f.id}
-                    href={`/app/documents/${f.document_id}`}
-                    className="p-2.5 rounded-md border border-zinc-200 hover:border-zinc-300 bg-zinc-50/50 transition-colors"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
-                      <span>{f.field_label}</span>
-                      <span className="font-mono-data">
-                        {f.human_corrected ? "verified" : `${Math.round(f.confidence * 100)}%`}
-                      </span>
-                    </div>
-                    <div className="text-[13px] font-medium text-zinc-950 truncate mt-0.5">
-                      {f.normalized_value || f.field_value}
-                    </div>
-                    <div className="text-[10.5px] font-mono-data text-zinc-400 truncate mt-0.5">
-                      {f.filename} · p.{f.page_number}
-                    </div>
-                  </Link>
-                ))}
+                {observedFields.slice(0, 8).map((f) => {
+                  const hasConflict = conflictingKeys.has(f.field_key);
+                  return (
+                    <Link
+                      key={f.id}
+                      href={`/app/documents/${f.document_id}`}
+                      className={`p-2.5 rounded-lg border transition-colors ${
+                        hasConflict
+                          ? "border-rose-300 bg-rose-50/40 hover:border-rose-400"
+                          : "border-stone-200 bg-stone-50/40 hover:border-stone-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
+                        <span className="flex items-center gap-1.5">
+                          {f.field_label}
+                          {hasConflict && (
+                            <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 text-[10px] font-semibold">
+                              Conflict
+                            </span>
+                          )}
+                        </span>
+                        <span className="font-mono-data">
+                          {f.human_corrected ? "Verified" : `${Math.round(f.confidence * 100)}%`}
+                        </span>
+                      </div>
+                      <div className="text-[13.5px] font-medium text-stone-950 truncate mt-0.5">
+                        {formatDisplayValue(f.normalized_value || f.field_value)}
+                      </div>
+                      <div className="text-[10.5px] font-mono-data text-stone-400 truncate mt-0.5">
+                        {f.filename} · p.{f.page_number}
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           )}
