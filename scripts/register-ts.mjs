@@ -5,6 +5,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === "next/server" || specifier === "next/headers") {
+      return nextResolve(`${specifier}.js`, context);
+    }
     if (
       (specifier.startsWith("./") || specifier.startsWith("../")) &&
       !path.extname(specifier) &&
@@ -14,6 +17,10 @@ registerHooks({
       const tsCandidate = path.resolve(parentDir, `${specifier}.ts`);
       if (fs.existsSync(tsCandidate)) {
         return { url: pathToFileURL(tsCandidate).href, shortCircuit: true };
+      }
+      const indexTs = path.resolve(parentDir, specifier, "index.ts");
+      if (fs.existsSync(indexTs)) {
+        return { url: pathToFileURL(indexTs).href, shortCircuit: true };
       }
     }
     return nextResolve(specifier, context);

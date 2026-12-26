@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, withTransaction } from "@/lib/db";
 import { generateId } from "@/lib/crypto-core";
 import { recordAuditEvent } from "@/lib/audit";
 
@@ -35,55 +35,69 @@ export async function POST(
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input." }, { status: 400 });
   }
   const b = parsed.data;
+  if (b.documentId) {
+    const ownedDoc = db
+      .prepare("SELECT id FROM documents WHERE id = ? AND org_id = ?")
+      .get(b.documentId, user.orgId);
+    if (!ownedDoc) {
+      return NextResponse.json(
+        { error: "Referenced document not found in this organisation." },
+        { status: 404 }
+      );
+    }
+  }
+
   const now = new Date().toISOString();
   const aprId = generateId("apr");
 
-  db.prepare(`
-    INSERT INTO approvals (
-      id, org_id, case_id, document_id, approval_type, title, proposed_payload,
-      rationale, evidence_summary, status, requested_by, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-  `).run(
-    aprId,
-    user.orgId,
-    id,
-    b.documentId ?? null,
-    b.approvalType,
-    b.title,
-    b.proposedPayload,
-    b.rationale ?? "Submitted for mandatory human review before execution.",
-    `Case ${c.case_number}`,
-    `${user.name} (${user.email})`,
-    now
-  );
+  withTransaction(() => {
+    db.prepare(`
+      INSERT INTO approvals (
+        id, org_id, case_id, document_id, approval_type, title, proposed_payload,
+        rationale, evidence_summary, status, requested_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+    `).run(
+      aprId,
+      user.orgId,
+      id,
+      b.documentId ?? null,
+      b.approvalType,
+      b.title,
+      b.proposedPayload,
+      b.rationale ?? "Submitted for mandatory human review before execution.",
+      `Case ${c.case_number}`,
+      `${user.name} (${user.email})`,
+      now
+    );
 
-  db.prepare("UPDATE cases SET status = 'awaiting_approval', updated_at = ? WHERE id = ? AND org_id = ?").run(
-    now,
-    id,
-    user.orgId
-  );
-  db.prepare(`
-    INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-    VALUES (?, ?, ?, 'approval_requested', ?, ?, ?, ?, ?)
-  `).run(
-    generateId("evt"),
-    user.orgId,
-    id,
-    `Approval requested: ${b.title}`,
-    b.approvalType,
-    user.id,
-    `${user.name} (${user.email})`,
-    now
-  );
+    db.prepare("UPDATE cases SET status = 'awaiting_approval', updated_at = ? WHERE id = ? AND org_id = ?").run(
+      now,
+      id,
+      user.orgId
+    );
+    db.prepare(`
+      INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+      VALUES (?, ?, ?, 'approval_requested', ?, ?, ?, ?, ?)
+    `).run(
+      generateId("evt"),
+      user.orgId,
+      id,
+      `Approval requested: ${b.title}`,
+      b.approvalType,
+      user.id,
+      `${user.name} (${user.email})`,
+      now
+    );
 
-  recordAuditEvent({
-    orgId: user.orgId,
-    actorUserId: user.id,
-    actorLabel: `${user.name} (${user.email})`,
-    action: "approval.requested",
-    entityType: "approval",
-    entityId: aprId,
-    payload: { caseId: id, approvalType: b.approvalType, title: b.title },
+    recordAuditEvent({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      actorLabel: `${user.name} (${user.email})`,
+      action: "approval.requested",
+      entityType: "approval",
+      entityId: aprId,
+      payload: { caseId: id, approvalType: b.approvalType, title: b.title },
+    });
   });
 
   return NextResponse.json({ id: aprId }, { status: 201 });

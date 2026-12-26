@@ -114,7 +114,7 @@ const fmt = (n) => `${n.toFixed(1)}%`;
 const md = `# Benchmark Results — Carrow Extraction Pipeline
 
 > **Executed:** ${new Date().toISOString()}  
-> **Dataset Type:** **SYNTHETIC LOCAL BENCHMARK ONLY** (14 Pillow-rendered scans & PDFs in \`tests/corpus/\`). **Not** real-world customer accuracy.  
+> **Dataset Type:** **SYNTHETIC LOCAL BENCHMARK ONLY** (${hybrid.count} Pillow-rendered scans & PDFs in \`tests/corpus/\`). **Not** real-world customer accuracy.  
 > **Reproduce:** \`node --experimental-strip-types scripts/benchmark.mjs\`
 
 ---

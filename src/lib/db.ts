@@ -61,6 +61,7 @@ function initSchema(db: DatabaseSync) {
       key_hash TEXT UNIQUE NOT NULL,
       scopes TEXT NOT NULL DEFAULT 'ingest',
       last_used_at TEXT,
+      expires_at TEXT,
       revoked_at TEXT,
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -82,6 +83,7 @@ function initSchema(db: DatabaseSync) {
       deadline_at TEXT,
       missing_items_json TEXT NOT NULL DEFAULT '[]',
       suggested_steps_json TEXT NOT NULL DEFAULT '[]',
+      contradictions_json TEXT NOT NULL DEFAULT '[]',
       draft_response TEXT,
       completion_summary TEXT,
       possible_duplicate_of_id TEXT,
@@ -227,6 +229,7 @@ function initSchema(db: DatabaseSync) {
       status TEXT NOT NULL DEFAULT 'queued',
       attempts INTEGER NOT NULL DEFAULT 0,
       max_attempts INTEGER NOT NULL DEFAULT 3,
+      next_retry_at TEXT,
       last_error TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -252,7 +255,61 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_cases_org_status ON cases(org_id, status, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_fields_doc ON extracted_fields(document_id);
     CREATE INDEX IF NOT EXISTS idx_audit_org_seq ON audit_events(org_id, seq ASC);
+    CREATE INDEX IF NOT EXISTS idx_approvals_org_case ON approvals(org_id, case_id, status);
+    CREATE INDEX IF NOT EXISTS idx_tasklinks_org_case ON task_links(org_id, case_id, status);
+    CREATE INDEX IF NOT EXISTS idx_jobs_org_status ON jobs(org_id, status, updated_at DESC);
   `);
+
+  // Idempotent additive migrations for existing SQLite databases
+  const addColumnIfMissing = (table: string, col: string, def: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+    }
+  };
+  addColumnIfMissing("api_keys", "expires_at", "TEXT");
+  addColumnIfMissing("cases", "contradictions_json", "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing("jobs", "next_retry_at", "TEXT");
+}
+
+let txDepth = 0;
+
+export function withTransaction<T>(fn: () => T): T {
+  const db = getDb();
+  if (txDepth > 0) {
+    // Nested call inside an already-open transaction uses a savepoint
+    const sp = `sp_${txDepth}`;
+    txDepth += 1;
+    db.exec(`SAVEPOINT ${sp}`);
+    try {
+      const result = fn();
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      return result;
+    } catch (err) {
+      db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      throw err;
+    } finally {
+      txDepth -= 1;
+    }
+  }
+
+  txDepth += 1;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // ignore if already rolled back
+    }
+    throw err;
+  } finally {
+    txDepth -= 1;
+  }
 }
 
 export function getDb(): DatabaseSync {

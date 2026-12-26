@@ -109,12 +109,21 @@ export function authenticateApiKey(
   const db = getDb();
   const row = db
     .prepare(
-      "SELECT id, org_id, name, revoked_at FROM api_keys WHERE key_hash = ?"
+      "SELECT id, org_id, name, revoked_at, expires_at FROM api_keys WHERE key_hash = ?"
     )
     .get(hash) as
-    | { id: string; org_id: string; name: string; revoked_at: string | null }
+    | {
+        id: string;
+        org_id: string;
+        name: string;
+        revoked_at: string | null;
+        expires_at: string | null;
+      }
     | undefined;
   if (!row || row.revoked_at) return null;
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+    return null;
+  }
   db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(
     new Date().toISOString(),
     row.id

@@ -77,6 +77,29 @@ interface CasePayload {
   }>;
   teamMembers: Array<{ id: string; name: string; email: string; role: string }>;
   possibleDup: { id: string; case_number: string; title: string; status: string } | null;
+  observedFields: Array<{
+    id: string;
+    document_id: string;
+    filename: string;
+    field_key: string;
+    field_label: string;
+    field_value: string | null;
+    normalized_value: string | null;
+    confidence: number;
+    page_number: number;
+    human_corrected: number;
+  }>;
+  contradictions: Array<{
+    fieldKey: string;
+    fieldLabel: string;
+    severity: "warning" | "high";
+    summary: string;
+  }>;
+  closureCheck: {
+    allowed: boolean;
+    reason?: string;
+    blockers: string[];
+  };
 }
 
 const DEPARTMENTS = [
@@ -137,7 +160,18 @@ export default function CaseDetailPage() {
     return <div className="py-20 text-center text-[13px] text-zinc-500">Case not found.</div>;
   }
 
-  const { caseItem: c, documents, events, approvals, taskLinks, teamMembers, possibleDup } = data;
+  const {
+    caseItem: c,
+    documents,
+    events,
+    approvals,
+    taskLinks,
+    teamMembers,
+    possibleDup,
+    observedFields = [],
+    contradictions = [],
+    closureCheck = { allowed: true, blockers: [] },
+  } = data;
   const missingItems = JSON.parse(c.missing_items_json || "[]") as string[];
   const suggestedSteps = JSON.parse(c.suggested_steps_json || "[]") as string[];
 
@@ -404,8 +438,61 @@ export default function CaseDetailPage() {
       )}
 
       {/* Main Split */}
+      {contradictions.length > 0 && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 text-[12.5px] text-rose-900 space-y-1"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+            Cross-Document Contradiction Detected ({contradictions.length})
+          </div>
+          <ul className="list-disc list-inside text-rose-800 space-y-0.5">
+            {contradictions.map((ct, idx) => (
+              <li key={idx}>{ct.summary}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-12 gap-5">
         <div className="lg:col-span-8 space-y-5">
+          {/* Observed Facts (Evidence-Linked) */}
+          {observedFields.length > 0 && (
+            <div className="p-4 rounded-lg border border-zinc-200 bg-white">
+              <div className="flex items-center justify-between mb-2.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                  Observed Facts (Source-Cited)
+                </div>
+                <span className="text-[11px] text-zinc-400">
+                  Extracted directly from linked documents
+                </span>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                {observedFields.slice(0, 8).map((f) => (
+                  <Link
+                    key={f.id}
+                    href={`/app/documents/${f.document_id}`}
+                    className="p-2.5 rounded-md border border-zinc-200 hover:border-zinc-300 bg-zinc-50/50 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                      <span>{f.field_label}</span>
+                      <span className="font-mono-data">
+                        {f.human_corrected ? "verified" : `${Math.round(f.confidence * 100)}%`}
+                      </span>
+                    </div>
+                    <div className="text-[13px] font-medium text-zinc-950 truncate mt-0.5">
+                      {f.normalized_value || f.field_value}
+                    </div>
+                    <div className="text-[10.5px] font-mono-data text-zinc-400 truncate mt-0.5">
+                      {f.filename} · p.{f.page_number}
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Missing Info + Next Steps */}
           {(missingItems.length > 0 || suggestedSteps.length > 0) && (
             <div className="grid md:grid-cols-2 gap-4">
@@ -683,11 +770,29 @@ export default function CaseDetailPage() {
           </div>
 
           {/* Close Case */}
-          {c.status !== "closed" && (
+          {c.status !== "closed" ? (
             <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-2.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                Complete & Close Case
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                  Complete & Close Case
+                </div>
+                <span
+                  className={`text-[10.5px] font-mono-data px-1.5 py-0.5 rounded ${
+                    closureCheck.allowed
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {closureCheck.allowed ? "Gate clear" : `${closureCheck.blockers.length} blocker(s)`}
+                </span>
               </div>
+              {!closureCheck.allowed && (
+                <ul className="p-2.5 rounded-md border border-amber-200 bg-amber-50 text-[11.5px] text-amber-900 space-y-1 list-disc list-inside">
+                  {closureCheck.blockers.map((b, i) => (
+                    <li key={i}>{b}</li>
+                  ))}
+                </ul>
+              )}
               <textarea
                 rows={2}
                 value={closeSummary}
@@ -696,6 +801,7 @@ export default function CaseDetailPage() {
                 className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12px]"
               />
               <button
+                disabled={!closureCheck.allowed}
                 onClick={() =>
                   patchCase(
                     {
@@ -706,10 +812,26 @@ export default function CaseDetailPage() {
                     "Case closed with audit summary."
                   )
                 }
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-emerald-700 text-white text-[12.5px] font-medium hover:bg-emerald-800 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-emerald-700 text-white text-[12.5px] font-medium hover:bg-emerald-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" /> Close case
+                <CheckCircle2 className="w-3.5 h-3.5" /> Close case with proof
               </button>
+            </div>
+          ) : (
+            <div className="p-4 rounded-lg border border-emerald-200 bg-emerald-50/60 space-y-1.5 text-[12px]">
+              <div className="flex items-center gap-1.5 font-semibold text-emerald-900">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                Verified Case Completion Proof
+              </div>
+              <p className="text-emerald-800">
+                {c.completion_summary || "Case completed and sealed in the audit ledger."}
+              </p>
+              <a
+                href={`/api/cases/${c.id}/export`}
+                className="inline-flex items-center gap-1 text-emerald-900 font-medium underline pt-1"
+              >
+                <Download className="w-3 h-3" /> Download audit proof JSON
+              </a>
             </div>
           )}
         </div>

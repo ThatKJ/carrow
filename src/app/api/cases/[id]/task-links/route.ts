@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, withTransaction } from "@/lib/db";
 import { generateId, randomToken, sha256Hex } from "@/lib/crypto-core";
 import { recordAuditEvent } from "@/lib/audit";
 
@@ -46,56 +46,58 @@ export async function POST(
     now.getTime() + b.expiresInDays * 24 * 3600 * 1000
   ).toISOString();
 
-  db.prepare(`
-    INSERT INTO task_links (
-      id, org_id, case_id, token_hash, token_preview, title, instructions,
-      recipient_name, recipient_email, requested_items_json, status, expires_at,
-      created_by, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
-  `).run(
-    linkId,
-    user.orgId,
-    id,
-    tokenHash,
-    tokenPreview,
-    b.title.trim(),
-    b.instructions ?? null,
-    b.recipientName ?? null,
-    b.recipientEmail || null,
-    JSON.stringify(b.requestedItems),
-    expiresAt,
-    `${user.name} (${user.email})`,
-    now.toISOString()
-  );
+  withTransaction(() => {
+    db.prepare(`
+      INSERT INTO task_links (
+        id, org_id, case_id, token_hash, token_preview, title, instructions,
+        recipient_name, recipient_email, requested_items_json, status, expires_at,
+        created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+    `).run(
+      linkId,
+      user.orgId,
+      id,
+      tokenHash,
+      tokenPreview,
+      b.title.trim(),
+      b.instructions ?? null,
+      b.recipientName ?? null,
+      b.recipientEmail || null,
+      JSON.stringify(b.requestedItems),
+      expiresAt,
+      `${user.name} (${user.email})`,
+      now.toISOString()
+    );
 
-  db.prepare("UPDATE cases SET status = 'awaiting_external', updated_at = ? WHERE id = ? AND org_id = ?").run(
-    now.toISOString(),
-    id,
-    user.orgId
-  );
+    db.prepare("UPDATE cases SET status = 'awaiting_external', updated_at = ? WHERE id = ? AND org_id = ?").run(
+      now.toISOString(),
+      id,
+      user.orgId
+    );
 
-  db.prepare(`
-    INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-    VALUES (?, ?, ?, 'tasklink_created', ?, ?, ?, ?, ?)
-  `).run(
-    generateId("evt"),
-    user.orgId,
-    id,
-    `External TaskLink created: ${b.title}`,
-    `Recipient: ${b.recipientName || b.recipientEmail || "External sender"} · Expires ${expiresAt.slice(0, 10)}`,
-    user.id,
-    `${user.name} (${user.email})`,
-    now.toISOString()
-  );
+    db.prepare(`
+      INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+      VALUES (?, ?, ?, 'tasklink_created', ?, ?, ?, ?, ?)
+    `).run(
+      generateId("evt"),
+      user.orgId,
+      id,
+      `External TaskLink created: ${b.title}`,
+      `Recipient: ${b.recipientName || b.recipientEmail || "External sender"} · Expires ${expiresAt.slice(0, 10)}`,
+      user.id,
+      `${user.name} (${user.email})`,
+      now.toISOString()
+    );
 
-  recordAuditEvent({
-    orgId: user.orgId,
-    actorUserId: user.id,
-    actorLabel: `${user.name} (${user.email})`,
-    action: "tasklink.created",
-    entityType: "task_link",
-    entityId: linkId,
-    payload: { caseId: id, tokenPreview, expiresAt, itemsCount: b.requestedItems.length },
+    recordAuditEvent({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      actorLabel: `${user.name} (${user.email})`,
+      action: "tasklink.created",
+      entityType: "task_link",
+      entityId: linkId,
+      payload: { caseId: id, tokenPreview, expiresAt, itemsCount: b.requestedItems.length },
+    });
   });
 
   const origin =
@@ -112,6 +114,6 @@ export async function POST(
       tokenPreview,
       expiresAt,
     },
-    { status: 201 }
+    { status: 201, headers: { "Cache-Control": "no-store" } }
   );
 }

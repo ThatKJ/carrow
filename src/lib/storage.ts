@@ -4,7 +4,24 @@ import crypto from "node:crypto";
 import { getDataDir } from "./db";
 import { sha256Hex } from "./crypto-core";
 
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB per file
+export const MAX_BATCH_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB aggregate per HTTP request
+
+export function checkRequestByteLimit(
+  contentLengthHeader: string | null,
+  maxBytes: number = MAX_BATCH_UPLOAD_BYTES
+): { ok: true } | { ok: false; error: string } {
+  if (!contentLengthHeader) return { ok: true };
+  const parsed = Number(contentLengthHeader);
+  if (Number.isFinite(parsed) && parsed > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024));
+    return {
+      ok: false,
+      error: `Request payload exceeds ${mb} MB aggregate limit.`,
+    };
+  }
+  return { ok: true };
+}
 
 const ALLOWED_MIMES = new Set([
   "application/pdf",
@@ -133,6 +150,14 @@ export function savePrivateBlob(
 }
 
 export function readPrivateBlob(storageKey: string): Buffer {
+  return fs.readFileSync(resolveSafeStoragePath(storageKey));
+}
+
+export function readPrivateBlobForOrg(orgId: string, storageKey: string): Buffer {
+  const safeOrg = orgId.replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!safeOrg || !storageKey.startsWith(`${safeOrg}/`)) {
+    throw new Error("Cross-tenant storage access blocked");
+  }
   return fs.readFileSync(resolveSafeStoragePath(storageKey));
 }
 

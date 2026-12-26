@@ -9,7 +9,7 @@
     "start": "next start --port 3000",
     "lint": "tsc --noEmit",
     "seed": "node --experimental-strip-types --import ./scripts/register-ts.mjs scripts/seed_runner.ts",
-    "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test tests/security_and_pipeline.test.mjs",
+    "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test tests/security_and_pipeline.test.mjs tests/enterprise_hardening.test.mjs",
     "benchmark": "node --experimental-strip-types --import ./scripts/register-ts.mjs scripts/benchmark.mjs"
   },
   "dependencies": {

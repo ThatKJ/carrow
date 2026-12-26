@@ -1,9 +1,18 @@
-import { getDb, nextCaseNumber, ensureDefaultRoutingRules } from "./db";
+import { getDb, nextCaseNumber, ensureDefaultRoutingRules, withTransaction } from "./db";
 import { recordAuditEvent } from "./audit";
 import { generateId } from "./crypto-core";
-import { runDocumentPipeline } from "./pipeline";
+import { selectExtractionProvider } from "./providers/index";
 import { hasCriticalSecurityFlag } from "./security-scanner";
-import { savePrivateBlob, sanitizeFilename, validateUploadFile } from "./storage";
+import {
+  deletePrivateBlob,
+  savePrivateBlob,
+  sanitizeFilename,
+  validateUploadFile,
+} from "./storage";
+import {
+  detectCaseContradictions,
+  findNearDuplicateDocument,
+} from "./case-intelligence";
 import type { DocumentStatus, Priority } from "./types";
 
 function getRoutingRule(orgId: string, intent: string): {
@@ -123,14 +132,21 @@ export async function ingestAndProcessDocument(params: {
     VALUES (?, ?, 'extract_document', ?, ?, 'running', 1, 3, ?, ?)
   `).run(jobId, params.orgId, docId, idemKey, now, now);
 
+  const savedPageKeys: string[] = [];
   try {
-    const result = await runDocumentPipeline({
+    const provider = await selectExtractionProvider(params.orgId);
+    const result = await provider.process({
       orgId: params.orgId,
       storageKey,
       mimeType: validation.mimeType,
       mode,
       savePageImages: true,
     });
+    for (const p of result.pages) {
+      if (p.imageStorageKey && p.imageStorageKey !== storageKey) {
+        savedPageKeys.push(p.imageStorageKey);
+      }
+    }
 
     const threshold = getOrgThreshold(params.orgId);
     const hasCritical = hasCriticalSecurityFlag(result.securityFlags);
@@ -145,292 +161,339 @@ export async function ingestAndProcessDocument(params: {
       docStatus = "needs_review";
     }
 
-    // Store pages
-    const pageStmt = db.prepare(`
-      INSERT INTO document_pages (id, org_id, document_id, page_number, image_storage_key, width_px, height_px, ocr_text, avg_confidence)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const p of result.pages) {
-      pageStmt.run(
-        generateId("pg"),
-        params.orgId,
-        docId,
-        p.pageNumber,
-        p.imageStorageKey,
-        p.widthPx,
-        p.heightPx,
-        p.ocrText,
-        p.avgConfidence
-      );
-    }
+    // Near-duplicate check (handles rescans of same letter with different SHA-256)
+    const nearDup = !dup
+      ? findNearDuplicateDocument(params.orgId, docId, result.ocrText)
+      : null;
 
-    // Store extracted fields
-    const fieldStmt = db.prepare(`
-      INSERT INTO extracted_fields (
-        id, org_id, document_id, field_key, field_label, field_value, normalized_value,
-        confidence, page_number, bbox_json, source_span, extraction_method, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    for (const f of result.fields) {
-      fieldStmt.run(
-        generateId("fld"),
-        params.orgId,
-        docId,
-        f.fieldKey,
-        f.fieldLabel,
-        f.fieldValue,
-        f.normalizedValue,
-        f.confidence,
-        f.pageNumber,
-        f.bbox ? JSON.stringify(f.bbox) : null,
-        f.sourceSpan,
-        f.extractionMethod,
-        now
-      );
-    }
+    let finalCaseId: string | null = params.existingCaseId ?? null;
 
-    // Link to existing case, match fuzzy related case, or create a new case
-    const getVal = (k: string) =>
-      result.fields.find((f) => f.fieldKey === k)?.normalizedValue ??
-      result.fields.find((f) => f.fieldKey === k)?.fieldValue ??
-      null;
-
-    const senderName = getVal("sender_name");
-    const senderEmail = getVal("sender_email");
-    const refNumber = getVal("reference_number");
-    const extractedDeadline = getVal("deadline_date");
-
-    let caseId = params.existingCaseId ?? null;
-    let possibleDuplicateCaseId: string | null = null;
-
-    if (!caseId && dup?.case_id) {
-      // Exact duplicate attaches cleanly to existing case without creating duplicate approval
-      caseId = dup.case_id;
-    } else if (!caseId && refNumber) {
-      const matched = db
-        .prepare(
-          "SELECT id FROM cases WHERE org_id = ? AND UPPER(reference_number) = UPPER(?) LIMIT 1"
-        )
-        .get(params.orgId, refNumber) as { id: string } | undefined;
-      if (matched) {
-        possibleDuplicateCaseId = matched.id;
-      }
-    }
-
-    const rule = getRoutingRule(params.orgId, result.intent);
-    const slaDeadline = extractedDeadline
-      ? `${extractedDeadline}T17:00:00.000Z`
-      : new Date(Date.now() + rule.default_sla_hours * 3600 * 1000).toISOString();
-
-    if (!caseId) {
-      caseId = generateId("cas");
-      const caseNum = nextCaseNumber(params.orgId);
-      const niceIntent = result.intent
-        .replace(/_/g, " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase());
-      const title = `${niceIntent}${senderName ? ` — ${senderName}` : ""}${
-        refNumber ? ` (${refNumber})` : ""
-      }`.slice(0, 140);
-
-      const caseStatus = hasCritical
-        ? "awaiting_approval"
-        : docStatus === "needs_review"
-          ? "in_review"
-          : "open";
-      const priority: Priority = hasCritical
-        ? "critical"
-        : result.urgency === "critical"
-          ? "critical"
-          : rule.priority === "high" || result.urgency === "high"
-            ? "high"
-            : "normal";
-
-      db.prepare(`
-        INSERT INTO cases (
-          id, org_id, case_number, title, summary, status, priority, department,
-          sender_name, sender_email, reference_number, deadline_at,
-          missing_items_json, suggested_steps_json, draft_response,
-          possible_duplicate_of_id, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        caseId,
-        params.orgId,
-        caseNum,
-        title,
-        `Auto-created from ${safeName} (${params.channel}, ${result.language.toUpperCase()}). ${
-          hasCritical
-            ? "SECURITY QUARANTINE: critical prompt-injection or bypass pattern detected."
-            : result.missingItems.length > 0
-              ? `${result.missingItems.length} missing item(s) detected.`
-              : "All core required fields detected."
-        }`,
-        caseStatus,
-        priority,
-        rule.department,
-        senderName,
-        senderEmail,
-        refNumber,
-        slaDeadline,
-        JSON.stringify(result.missingItems),
-        JSON.stringify(result.suggestedSteps),
-        result.draftResponse,
-        possibleDuplicateCaseId,
-        now,
-        now
-      );
-
-      db.prepare(`
-        INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-        VALUES (?, ?, ?, 'case_created', ?, ?, ?, ?, ?)
-      `).run(
-        generateId("evt"),
-        params.orgId,
-        caseId,
-        `Case ${caseNum} opened from correspondence`,
-        `Source: ${safeName} · Intent: ${result.intent} · Confidence: ${Math.round(
-          result.overallConfidence * 100
-        )}%`,
-        params.actorUserId ?? null,
-        params.actorLabel,
-        now
-      );
-
-      if (hasCritical) {
-        db.prepare(`
-          INSERT INTO approvals (
-            id, org_id, case_id, document_id, approval_type, title, proposed_payload,
-            rationale, evidence_summary, status, requested_by, created_at
-          ) VALUES (?, ?, ?, ?, 'security_quarantine', ?, ?, ?, ?, 'pending', ?, ?)
-        `).run(
-          generateId("apr"),
-          params.orgId,
-          caseId,
-          docId,
-          `Security Quarantine: ${safeName}`,
-          "Release document from quarantine and permit standard processing.",
-          result.securityFlags.map((f) => f.message).join(" "),
-          result.securityFlags.map((f) => `[${f.code}] ${f.evidence}`).join("\n"),
-          params.actorLabel,
-          now
-        );
-      } else if (rule.requires_approval && !dup) {
-        db.prepare(`
-          INSERT INTO approvals (
-            id, org_id, case_id, document_id, approval_type, title, proposed_payload,
-            rationale, evidence_summary, status, requested_by, created_at
-          ) VALUES (?, ?, ?, ?, 'outbound_response', ?, ?, ?, ?, 'pending', ?, ?)
-        `).run(
-          generateId("apr"),
-          params.orgId,
-          caseId,
-          docId,
-          `Review acknowledgment draft — ${caseNum}`,
-          result.draftResponse,
-          `Policy requires human approval before sending outbound correspondence for ${result.intent.replace(
-            /_/g,
-            " "
-          )}.`,
-          `Doc: ${safeName} · Confidence: ${Math.round(result.overallConfidence * 100)}%`,
-          params.actorLabel,
-          now
-        );
-      }
-    } else {
-      db.prepare(`
-        INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+    withTransaction(() => {
+      // Store pages
+      const pageStmt = db.prepare(`
+        INSERT INTO document_pages (id, org_id, document_id, page_number, image_storage_key, width_px, height_px, ocr_text, avg_confidence)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const p of result.pages) {
+        pageStmt.run(
+          generateId("pg"),
+          params.orgId,
+          docId,
+          p.pageNumber,
+          p.imageStorageKey,
+          p.widthPx,
+          p.heightPx,
+          p.ocrText,
+          p.avgConfidence
+        );
+      }
+
+      // Store extracted fields
+      const fieldStmt = db.prepare(`
+        INSERT INTO extracted_fields (
+          id, org_id, document_id, field_key, field_label, field_value, normalized_value,
+          confidence, page_number, bbox_json, source_span, extraction_method, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const f of result.fields) {
+        fieldStmt.run(
+          generateId("fld"),
+          params.orgId,
+          docId,
+          f.fieldKey,
+          f.fieldLabel,
+          f.fieldValue,
+          f.normalizedValue,
+          f.confidence,
+          f.pageNumber,
+          f.bbox ? JSON.stringify(f.bbox) : null,
+          f.sourceSpan,
+          f.extractionMethod,
+          now
+        );
+      }
+
+      // Link to existing case, match related case, or create a new case
+      const getVal = (k: string) =>
+        result.fields.find((f) => f.fieldKey === k)?.normalizedValue ??
+        result.fields.find((f) => f.fieldKey === k)?.fieldValue ??
+        null;
+
+      const senderName = getVal("sender_name");
+      const senderEmail = getVal("sender_email");
+      const refNumber = getVal("reference_number");
+      const extractedDeadline = getVal("deadline_date");
+
+      let caseId = params.existingCaseId ?? null;
+      let possibleDuplicateCaseId: string | null = null;
+
+      if (!caseId && dup?.case_id) {
+        caseId = dup.case_id;
+      } else if (!caseId && refNumber) {
+        const matched = db
+          .prepare(
+            "SELECT id FROM cases WHERE org_id = ? AND UPPER(reference_number) = UPPER(?) LIMIT 1"
+          )
+          .get(params.orgId, refNumber) as { id: string } | undefined;
+        if (matched) {
+          possibleDuplicateCaseId = matched.id;
+        }
+      }
+      if (!caseId && !possibleDuplicateCaseId && nearDup?.caseId) {
+        possibleDuplicateCaseId = nearDup.caseId;
+      }
+
+      const rule = getRoutingRule(params.orgId, result.intent);
+      const slaDeadline = extractedDeadline
+        ? `${extractedDeadline}T17:00:00.000Z`
+        : new Date(Date.now() + rule.default_sla_hours * 3600 * 1000).toISOString();
+
+      if (!caseId) {
+        caseId = generateId("cas");
+        const caseNum = nextCaseNumber(params.orgId);
+        const niceIntent = result.intent
+          .replace(/_/g, " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase());
+        const title = `${niceIntent}${senderName ? ` — ${senderName}` : ""}${
+          refNumber ? ` (${refNumber})` : ""
+        }`.slice(0, 140);
+
+        const caseStatus = hasCritical
+          ? "awaiting_approval"
+          : docStatus === "needs_review"
+            ? "in_review"
+            : "open";
+        const priority: Priority = hasCritical
+          ? "critical"
+          : result.urgency === "critical"
+            ? "critical"
+            : rule.priority === "high" || result.urgency === "high"
+              ? "high"
+              : "normal";
+
+        db.prepare(`
+          INSERT INTO cases (
+            id, org_id, case_number, title, summary, status, priority, department,
+            sender_name, sender_email, reference_number, deadline_at,
+            missing_items_json, suggested_steps_json, draft_response,
+            possible_duplicate_of_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          caseId,
+          params.orgId,
+          caseNum,
+          title,
+          `Auto-created from ${safeName} (${params.channel}, ${result.language.toUpperCase()}). ${
+            hasCritical
+              ? "SECURITY QUARANTINE: critical prompt-injection or bypass pattern detected."
+              : result.missingItems.length > 0
+                ? `${result.missingItems.length} missing item(s) detected.`
+                : "All core required fields detected."
+          }`,
+          caseStatus,
+          priority,
+          rule.department,
+          senderName,
+          senderEmail,
+          refNumber,
+          slaDeadline,
+          JSON.stringify(result.missingItems),
+          JSON.stringify(result.suggestedSteps),
+          result.draftResponse,
+          possibleDuplicateCaseId,
+          now,
+          now
+        );
+
+        db.prepare(`
+          INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+          VALUES (?, ?, ?, 'case_created', ?, ?, ?, ?, ?)
+        `).run(
+          generateId("evt"),
+          params.orgId,
+          caseId,
+          `Case ${caseNum} opened from correspondence`,
+          `Source: ${safeName} · Intent: ${result.intent} · Confidence: ${Math.round(
+            result.overallConfidence * 100
+          )}%`,
+          params.actorUserId ?? null,
+          params.actorLabel,
+          now
+        );
+
+        if (hasCritical) {
+          db.prepare(`
+            INSERT INTO approvals (
+              id, org_id, case_id, document_id, approval_type, title, proposed_payload,
+              rationale, evidence_summary, status, requested_by, created_at
+            ) VALUES (?, ?, ?, ?, 'security_quarantine', ?, ?, ?, ?, 'pending', ?, ?)
+          `).run(
+            generateId("apr"),
+            params.orgId,
+            caseId,
+            docId,
+            `Security Quarantine: ${safeName}`,
+            "Release document from quarantine and permit standard processing.",
+            result.securityFlags.map((f) => f.message).join(" "),
+            result.securityFlags.map((f) => `[${f.code}] ${f.evidence}`).join("\n"),
+            params.actorLabel,
+            now
+          );
+        } else if (rule.requires_approval && !dup) {
+          db.prepare(`
+            INSERT INTO approvals (
+              id, org_id, case_id, document_id, approval_type, title, proposed_payload,
+              rationale, evidence_summary, status, requested_by, created_at
+            ) VALUES (?, ?, ?, ?, 'outbound_response', ?, ?, ?, ?, 'pending', ?, ?)
+          `).run(
+            generateId("apr"),
+            params.orgId,
+            caseId,
+            docId,
+            `Review acknowledgment draft — ${caseNum}`,
+            result.draftResponse,
+            `Policy requires human approval before sending outbound correspondence for ${result.intent.replace(
+              /_/g,
+              " "
+            )}.`,
+            `Doc: ${safeName} · Confidence: ${Math.round(result.overallConfidence * 100)}%`,
+            params.actorLabel,
+            now
+          );
+        }
+      } else {
+        db.prepare(`
+          INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          generateId("evt"),
+          params.orgId,
+          caseId,
+          dup ? "duplicate_detected" : "document_linked",
+          dup ? `Exact duplicate upload detected: ${safeName}` : `Document attached: ${safeName}`,
+          `Channel: ${params.channel} · SHA-256: ${validation.sha256.slice(0, 12)}…`,
+          params.actorUserId ?? null,
+          params.actorLabel,
+          now
+        );
+        db.prepare("UPDATE cases SET updated_at = ? WHERE id = ? AND org_id = ?").run(
+          now,
+          caseId,
+          params.orgId
+        );
+      }
+
+      db.prepare(`
+        UPDATE documents SET
+          case_id = ?, page_count = ?, status = ?, document_type = ?, intent = ?, language = ?,
+          urgency = ?, overall_confidence = ?, ocr_text = ?, pipeline_version = ?,
+          processing_ms = ?, estimated_cost_usd = ?, security_flags_json = ?,
+          quality_warnings_json = ?, updated_at = ?
+        WHERE id = ? AND org_id = ?
       `).run(
-        generateId("evt"),
-        params.orgId,
         caseId,
-        dup ? "duplicate_detected" : "document_linked",
-        dup ? `Exact duplicate upload detected: ${safeName}` : `Document attached: ${safeName}`,
-        `Channel: ${params.channel} · SHA-256: ${validation.sha256.slice(0, 12)}…`,
-        params.actorUserId ?? null,
-        params.actorLabel,
-        now
-      );
-      db.prepare("UPDATE cases SET updated_at = ? WHERE id = ? AND org_id = ?").run(
-        now,
-        caseId,
+        result.pages.length,
+        docStatus,
+        result.documentType,
+        result.intent,
+        result.language,
+        result.urgency,
+        result.overallConfidence,
+        result.ocrText,
+        result.pipelineVersion,
+        result.processingMs,
+        result.estimatedCostUsd,
+        JSON.stringify(result.securityFlags),
+        JSON.stringify(result.qualityWarnings),
+        new Date().toISOString(),
+        docId,
         params.orgId
       );
-    }
 
-    db.prepare(`
-      UPDATE documents SET
-        case_id = ?, page_count = ?, status = ?, document_type = ?, intent = ?, language = ?,
-        urgency = ?, overall_confidence = ?, ocr_text = ?, pipeline_version = ?,
-        processing_ms = ?, estimated_cost_usd = ?, security_flags_json = ?,
-        quality_warnings_json = ?, updated_at = ?
-      WHERE id = ? AND org_id = ?
-    `).run(
-      caseId,
-      result.pages.length,
-      docStatus,
-      result.documentType,
-      result.intent,
-      result.language,
-      result.urgency,
-      result.overallConfidence,
-      result.ocrText,
-      result.pipelineVersion,
-      result.processingMs,
-      result.estimatedCostUsd,
-      JSON.stringify(result.securityFlags),
-      JSON.stringify(result.qualityWarnings),
-      new Date().toISOString(),
-      docId,
-      params.orgId
-    );
+      // Recompute cross-document contradictions for this case
+      if (caseId) {
+        const contradictions = detectCaseContradictions(params.orgId, caseId);
+        db.prepare(
+          "UPDATE cases SET contradictions_json = ?, updated_at = ? WHERE id = ? AND org_id = ?"
+        ).run(JSON.stringify(contradictions), new Date().toISOString(), caseId, params.orgId);
 
-    db.prepare(
-      "UPDATE jobs SET status = 'completed', updated_at = ? WHERE id = ?"
-    ).run(new Date().toISOString(), jobId);
+        if (contradictions.length > 0 && params.existingCaseId) {
+          db.prepare(`
+            INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+            VALUES (?, ?, ?, 'contradiction_detected', ?, ?, NULL, 'Carrow Intelligence', ?)
+          `).run(
+            generateId("evt"),
+            params.orgId,
+            caseId,
+            `Cross-document contradiction detected (${contradictions.length})`,
+            contradictions.map((c) => c.summary).join(" | "),
+            now
+          );
+        }
+      }
 
-    recordAuditEvent({
-      orgId: params.orgId,
-      actorUserId: params.actorUserId,
-      actorLabel: params.actorLabel,
-      action: hasCritical ? "document.quarantined" : "document.processed",
-      entityType: "document",
-      entityId: docId,
-      payload: {
-        filename: safeName,
-        channel: params.channel,
-        caseId,
-        sha256Prefix: validation.sha256.slice(0, 12),
-        intent: result.intent,
-        confidence: result.overallConfidence,
-        duplicateOfId: dup?.id ?? null,
-        securityFlagCodes: result.securityFlags.map((f) => f.code),
-      },
+      db.prepare(
+        "UPDATE jobs SET status = 'completed', next_retry_at = NULL, updated_at = ? WHERE id = ?"
+      ).run(new Date().toISOString(), jobId);
+
+      recordAuditEvent({
+        orgId: params.orgId,
+        actorUserId: params.actorUserId,
+        actorLabel: params.actorLabel,
+        action: hasCritical ? "document.quarantined" : "document.processed",
+        entityType: "document",
+        entityId: docId,
+        payload: {
+          filename: safeName,
+          channel: params.channel,
+          caseId,
+          sha256Prefix: validation.sha256.slice(0, 12),
+          intent: result.intent,
+          confidence: result.overallConfidence,
+          duplicateOfId: dup?.id ?? null,
+          nearDuplicateOfId: nearDup?.documentId ?? null,
+          securityFlagCodes: result.securityFlags.map((f) => f.code),
+        },
+      });
+
+      finalCaseId = caseId;
     });
 
     return {
       ok: true,
       documentId: docId,
-      caseId,
+      caseId: finalCaseId,
       duplicateOfId: dup?.id ?? null,
       status: docStatus,
       securityFlagged: hasCritical,
     };
   } catch (err) {
+    // Clean up any rendered page blobs created before failure so storage never leaks orphans
+    for (const k of savedPageKeys) {
+      deletePrivateBlob(k);
+    }
     const msg = err instanceof Error ? err.message : "Unknown extraction error";
-    db.prepare(
-      "UPDATE documents SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?"
-    ).run(msg, new Date().toISOString(), docId);
-    db.prepare(
-      "UPDATE jobs SET status = 'dead_letter', attempts = 3, last_error = ?, updated_at = ? WHERE id = ?"
-    ).run(msg, new Date().toISOString(), jobId);
-    recordAuditEvent({
-      orgId: params.orgId,
-      actorUserId: params.actorUserId,
-      actorLabel: params.actorLabel,
-      action: "document.failed",
-      entityType: "document",
-      entityId: docId,
-      payload: { error: msg },
+    withTransaction(() => {
+      db.prepare(
+        "UPDATE documents SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?"
+      ).run(msg, new Date().toISOString(), docId);
+      db.prepare(
+        "UPDATE jobs SET status = 'dead_letter', attempts = 3, last_error = ?, next_retry_at = ?, updated_at = ? WHERE id = ?"
+      ).run(
+        msg,
+        new Date(Date.now() + 60_000).toISOString(),
+        new Date().toISOString(),
+        jobId
+      );
+      recordAuditEvent({
+        orgId: params.orgId,
+        actorUserId: params.actorUserId,
+        actorLabel: params.actorLabel,
+        action: "document.failed",
+        entityType: "document",
+        entityId: docId,
+        payload: { error: msg },
+      });
     });
     return { ok: false, error: msg };
   }
@@ -453,7 +516,8 @@ export async function reprocessDocument(params: {
     | undefined;
   if (!doc) return { ok: false, error: "Document not found." };
 
-  const result = await runDocumentPipeline({
+  const provider = await selectExtractionProvider(params.orgId);
+  const result = await provider.process({
     orgId: params.orgId,
     storageKey: doc.storage_key,
     mimeType: doc.mime_type,
@@ -462,54 +526,6 @@ export async function reprocessDocument(params: {
   });
 
   const now = new Date().toISOString();
-  db.prepare("DELETE FROM document_pages WHERE document_id = ? AND org_id = ?").run(
-    doc.id,
-    params.orgId
-  );
-  db.prepare("DELETE FROM extracted_fields WHERE document_id = ? AND org_id = ?").run(
-    doc.id,
-    params.orgId
-  );
-
-  for (const p of result.pages) {
-    db.prepare(`
-      INSERT INTO document_pages (id, org_id, document_id, page_number, image_storage_key, width_px, height_px, ocr_text, avg_confidence)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      generateId("pg"),
-      params.orgId,
-      doc.id,
-      p.pageNumber,
-      p.imageStorageKey,
-      p.widthPx,
-      p.heightPx,
-      p.ocrText,
-      p.avgConfidence
-    );
-  }
-  for (const f of result.fields) {
-    db.prepare(`
-      INSERT INTO extracted_fields (
-        id, org_id, document_id, field_key, field_label, field_value, normalized_value,
-        confidence, page_number, bbox_json, source_span, extraction_method, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      generateId("fld"),
-      params.orgId,
-      doc.id,
-      f.fieldKey,
-      f.fieldLabel,
-      f.fieldValue,
-      f.normalizedValue,
-      f.confidence,
-      f.pageNumber,
-      f.bbox ? JSON.stringify(f.bbox) : null,
-      f.sourceSpan,
-      f.extractionMethod,
-      now
-    );
-  }
-
   const threshold = getOrgThreshold(params.orgId);
   const hasCritical = hasCriticalSecurityFlag(result.securityFlags);
   const status: DocumentStatus = hasCritical
@@ -518,40 +534,90 @@ export async function reprocessDocument(params: {
       ? "needs_review"
       : "extracted";
 
-  db.prepare(`
-    UPDATE documents SET
-      status = ?, page_count = ?, document_type = ?, intent = ?, language = ?,
-      urgency = ?, overall_confidence = ?, ocr_text = ?, pipeline_version = ?,
-      processing_ms = ?, estimated_cost_usd = ?, security_flags_json = ?,
-      quality_warnings_json = ?, error_message = NULL, updated_at = ?
-    WHERE id = ? AND org_id = ?
-  `).run(
-    status,
-    result.pages.length,
-    result.documentType,
-    result.intent,
-    result.language,
-    result.urgency,
-    result.overallConfidence,
-    result.ocrText,
-    result.pipelineVersion,
-    result.processingMs,
-    result.estimatedCostUsd,
-    JSON.stringify(result.securityFlags),
-    JSON.stringify(result.qualityWarnings),
-    now,
-    doc.id,
-    params.orgId
-  );
+  withTransaction(() => {
+    db.prepare("DELETE FROM document_pages WHERE document_id = ? AND org_id = ?").run(
+      doc.id,
+      params.orgId
+    );
+    db.prepare("DELETE FROM extracted_fields WHERE document_id = ? AND org_id = ?").run(
+      doc.id,
+      params.orgId
+    );
 
-  recordAuditEvent({
-    orgId: params.orgId,
-    actorUserId: params.actorUserId,
-    actorLabel: params.actorLabel,
-    action: "document.reprocessed",
-    entityType: "document",
-    entityId: doc.id,
-    payload: { mode: params.mode, status, overallConfidence: result.overallConfidence },
+    for (const p of result.pages) {
+      db.prepare(`
+        INSERT INTO document_pages (id, org_id, document_id, page_number, image_storage_key, width_px, height_px, ocr_text, avg_confidence)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        generateId("pg"),
+        params.orgId,
+        doc.id,
+        p.pageNumber,
+        p.imageStorageKey,
+        p.widthPx,
+        p.heightPx,
+        p.ocrText,
+        p.avgConfidence
+      );
+    }
+    for (const f of result.fields) {
+      db.prepare(`
+        INSERT INTO extracted_fields (
+          id, org_id, document_id, field_key, field_label, field_value, normalized_value,
+          confidence, page_number, bbox_json, source_span, extraction_method, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        generateId("fld"),
+        params.orgId,
+        doc.id,
+        f.fieldKey,
+        f.fieldLabel,
+        f.fieldValue,
+        f.normalizedValue,
+        f.confidence,
+        f.pageNumber,
+        f.bbox ? JSON.stringify(f.bbox) : null,
+        f.sourceSpan,
+        f.extractionMethod,
+        now
+      );
+    }
+
+    db.prepare(`
+      UPDATE documents SET
+        status = ?, page_count = ?, document_type = ?, intent = ?, language = ?,
+        urgency = ?, overall_confidence = ?, ocr_text = ?, pipeline_version = ?,
+        processing_ms = ?, estimated_cost_usd = ?, security_flags_json = ?,
+        quality_warnings_json = ?, error_message = NULL, updated_at = ?
+      WHERE id = ? AND org_id = ?
+    `).run(
+      status,
+      result.pages.length,
+      result.documentType,
+      result.intent,
+      result.language,
+      result.urgency,
+      result.overallConfidence,
+      result.ocrText,
+      result.pipelineVersion,
+      result.processingMs,
+      result.estimatedCostUsd,
+      JSON.stringify(result.securityFlags),
+      JSON.stringify(result.qualityWarnings),
+      now,
+      doc.id,
+      params.orgId
+    );
+
+    recordAuditEvent({
+      orgId: params.orgId,
+      actorUserId: params.actorUserId,
+      actorLabel: params.actorLabel,
+      action: "document.reprocessed",
+      entityType: "document",
+      entityId: doc.id,
+      payload: { mode: params.mode, status, overallConfidence: result.overallConfidence },
+    });
   });
 
   return { ok: true, overallConfidence: result.overallConfidence, status };

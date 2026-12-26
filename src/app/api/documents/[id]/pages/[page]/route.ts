@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { readPrivateBlob } from "@/lib/storage";
+import { readPrivateBlobForOrg } from "@/lib/storage";
 
 export async function GET(
   _req: NextRequest,
@@ -28,7 +28,7 @@ export async function GET(
   }
 
   try {
-    const buf = readPrivateBlob(row.image_storage_key);
+    const buf = readPrivateBlobForOrg(user.orgId, row.image_storage_key);
     const mime = row.image_storage_key.endsWith(".jpg")
       ? "image/jpeg"
       : row.image_storage_key.endsWith(".webp")

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, withTransaction } from "@/lib/db";
 import { generateId } from "@/lib/crypto-core";
 import { recordAuditEvent } from "@/lib/audit";
+import { isCaseTransitionAllowed, validateCaseClosure } from "@/lib/state-machine";
+import { detectCaseContradictions } from "@/lib/case-intelligence";
+import type { CaseStatus } from "@/lib/types";
 
 export async function GET(
   _req: NextRequest,
@@ -46,6 +49,21 @@ export async function GET(
         .get(String(row.possible_duplicate_of_id), user.orgId)
     : null;
 
+  const observedFields = db
+    .prepare(`
+      SELECT f.id, f.document_id, d.filename, f.field_key, f.field_label,
+             f.field_value, f.normalized_value, f.confidence, f.page_number, f.human_corrected
+      FROM extracted_fields f
+      JOIN documents d ON d.id = f.document_id AND d.org_id = f.org_id
+      WHERE f.org_id = ? AND d.case_id = ? AND COALESCE(f.normalized_value, f.field_value) IS NOT NULL
+      ORDER BY d.created_at DESC, f.rowid ASC
+      LIMIT 40
+    `)
+    .all(user.orgId, id);
+
+  const contradictions = detectCaseContradictions(user.orgId, id);
+  const closureCheck = validateCaseClosure(user.orgId, id);
+
   return NextResponse.json({
     caseItem: row,
     documents,
@@ -54,6 +72,9 @@ export async function GET(
     taskLinks,
     teamMembers,
     possibleDup,
+    observedFields,
+    contradictions,
+    closureCheck,
   });
 }
 
@@ -82,7 +103,7 @@ export async function PATCH(
 
   const existing = db
     .prepare("SELECT id, case_number, status, department FROM cases WHERE id = ? AND org_id = ?")
-    .get(id, user.orgId) as { id: string; case_number: string; status: string; department: string } | undefined;
+    .get(id, user.orgId) as { id: string; case_number: string; status: CaseStatus; department: string } | undefined;
   if (!existing) return NextResponse.json({ error: "Case not found." }, { status: 404 });
 
   const parsed = patchSchema.safeParse(await req.json());
@@ -92,19 +113,54 @@ export async function PATCH(
   const b = parsed.data;
   const now = new Date().toISOString();
 
-  // Check quarantine block before allowing closure
-  if (b.status === "closed" || b.status === "resolved") {
-    const quarantined = db
-      .prepare("SELECT COUNT(*) as c FROM documents WHERE case_id = ? AND org_id = ? AND status = 'quarantined'")
-      .get(id, user.orgId) as { c: number };
-    if (quarantined.c > 0) {
+  // Validate owner belongs to the same organisation (prevent cross-tenant assignment)
+  if (b.ownerUserId !== undefined && b.ownerUserId !== null && b.ownerUserId !== "") {
+    const member = db
+      .prepare("SELECT id FROM users WHERE id = ? AND org_id = ?")
+      .get(b.ownerUserId, user.orgId);
+    if (!member) {
+      return NextResponse.json(
+        { error: "Assigned owner does not belong to this organisation." },
+        { status: 400 }
+      );
+    }
+  }
+
+  // Validate deadlineAt before conversion
+  let normalizedDeadline: string | null | undefined = undefined;
+  if (b.deadlineAt !== undefined) {
+    if (b.deadlineAt === null || b.deadlineAt === "") {
+      normalizedDeadline = null;
+    } else {
+      const dt = new Date(b.deadlineAt);
+      if (Number.isNaN(dt.getTime())) {
+        return NextResponse.json(
+          { error: "Invalid deadline date format." },
+          { status: 400 }
+        );
+      }
+      normalizedDeadline = dt.toISOString();
+    }
+  }
+
+  // Enforce explicit state machine & server-side closure/approval invariants
+  if (b.status !== undefined) {
+    if (!isCaseTransitionAllowed(existing.status, b.status)) {
       return NextResponse.json(
         {
-          error:
-            "Cannot resolve or close a case with security-quarantined documents. Clear quarantine in Approvals first.",
+          error: `Transition from '${existing.status}' to '${b.status}' is not allowed.`,
         },
         { status: 409 }
       );
+    }
+    if (b.status === "closed" || b.status === "resolved") {
+      const check = validateCaseClosure(user.orgId, id);
+      if (!check.allowed) {
+        return NextResponse.json(
+          { error: check.reason, blockers: check.blockers },
+          { status: 409 }
+        );
+      }
     }
   }
 
@@ -133,12 +189,12 @@ export async function PATCH(
   }
   if (b.ownerUserId !== undefined) {
     updates.push("owner_user_id = ?");
-    vals.push(b.ownerUserId);
+    vals.push(b.ownerUserId || null);
     changes.push("owner updated");
   }
-  if (b.deadlineAt !== undefined) {
+  if (normalizedDeadline !== undefined) {
     updates.push("deadline_at = ?");
-    vals.push(b.deadlineAt ? new Date(b.deadlineAt).toISOString() : null);
+    vals.push(normalizedDeadline);
     changes.push("deadline updated");
   }
   if (b.draftResponse !== undefined) {
@@ -155,38 +211,40 @@ export async function PATCH(
     changes.push("duplicate warning dismissed");
   }
 
-  db.prepare(`UPDATE cases SET ${updates.join(", ")} WHERE id = ? AND org_id = ?`).run(
-    ...vals,
-    id,
-    user.orgId
-  );
-
-  if (changes.length > 0 || b.completionSummary) {
-    db.prepare(`
-      INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      generateId("evt"),
-      user.orgId,
+  withTransaction(() => {
+    db.prepare(`UPDATE cases SET ${updates.join(", ")} WHERE id = ? AND org_id = ?`).run(
+      ...vals,
       id,
-      b.status === "closed" ? "case_closed" : "case_updated",
-      b.status === "closed" ? "Case closed" : `Case updated (${changes.join(", ")})`,
-      b.completionSummary || null,
-      user.id,
-      `${user.name} (${user.email})`,
-      now
+      user.orgId
     );
 
-    recordAuditEvent({
-      orgId: user.orgId,
-      actorUserId: user.id,
-      actorLabel: `${user.name} (${user.email})`,
-      action: b.status === "closed" ? "case.closed" : "case.updated",
-      entityType: "case",
-      entityId: id,
-      payload: { changes, hasCompletionSummary: Boolean(b.completionSummary) },
-    });
-  }
+    if (changes.length > 0 || b.completionSummary) {
+      db.prepare(`
+        INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        generateId("evt"),
+        user.orgId,
+        id,
+        b.status === "closed" ? "case_closed" : "case_updated",
+        b.status === "closed" ? "Case closed" : `Case updated (${changes.join(", ")})`,
+        b.completionSummary || null,
+        user.id,
+        `${user.name} (${user.email})`,
+        now
+      );
+
+      recordAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        actorLabel: `${user.name} (${user.email})`,
+        action: b.status === "closed" ? "case.closed" : "case.updated",
+        entityType: "case",
+        entityId: id,
+        payload: { changes, hasCompletionSummary: Boolean(b.completionSummary) },
+      });
+    }
+  });
 
   return NextResponse.json({ ok: true });
 }

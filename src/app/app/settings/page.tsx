@@ -138,6 +138,18 @@ export default function SettingsPage() {
     await load();
   }
 
+  async function retryJob(id: string) {
+    setErr(null);
+    setMsg(null);
+    const res = await fetch(`/api/settings/jobs/${id}/retry`, { method: "POST" });
+    const json = await res.json();
+    if (!res.ok) setErr(json.error || "Job retry failed.");
+    else {
+      setMsg(`Job ${id} retried successfully (${json.status}).`);
+      await load();
+    }
+  }
+
   if (!data) {
     return <div className="py-20 text-center text-[13px] text-zinc-500">Loading settings…</div>;
   }
@@ -358,6 +370,31 @@ export default function SettingsPage() {
       </div>
 
       {/* Routing Rules */}
+      {data.deadLetterJobs.length > 0 && (
+        <div className="p-5 rounded-lg border border-amber-200 bg-amber-50/40 space-y-3">
+          <div className="text-[14px] font-semibold text-zinc-950">
+            Dead-Letter Job Recovery Queue ({data.deadLetterJobs.length})
+          </div>
+          <div className="divide-y divide-amber-200/70 text-[12.5px]">
+            {data.deadLetterJobs.map((j) => (
+              <div key={j.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono-data text-zinc-900">{j.job_type}</span>{" "}
+                  <span className="text-zinc-500">({j.entity_id}) · {j.attempts} attempts</span>
+                  <div className="text-[11.5px] text-rose-700 mt-0.5">{j.last_error}</div>
+                </div>
+                <button
+                  onClick={() => retryJob(j.id)}
+                  className="px-3 py-1 rounded-md bg-zinc-950 text-white text-[12px] font-medium hover:bg-zinc-800 cursor-pointer"
+                >
+                  Retry job
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="rounded-lg border border-zinc-200 overflow-x-auto bg-white">
         <div className="px-4 py-3 border-b border-zinc-200 text-[14px] font-semibold text-zinc-950">
           Default Intent Routing Rules

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { getDb, withTransaction } from "@/lib/db";
 import { recordAuditEvent } from "@/lib/audit";
 import { generateId } from "@/lib/crypto-core";
 
@@ -104,39 +104,43 @@ export async function PATCH(
     }
     const nextVal = body.value ?? null;
     const orig = field.original_value ?? field.field_value;
-    db.prepare(`
-      UPDATE extracted_fields
-      SET field_value = ?, normalized_value = ?, human_corrected = 1, original_value = ?, corrected_by = ?, corrected_at = ?
-      WHERE id = ? AND org_id = ?
-    `).run(nextVal, nextVal, orig, user.name, now, field.id, user.orgId);
+    withTransaction(() => {
+      db.prepare(`
+        UPDATE extracted_fields
+        SET field_value = ?, normalized_value = ?, human_corrected = 1, original_value = ?, corrected_by = ?, corrected_at = ?
+        WHERE id = ? AND org_id = ?
+      `).run(nextVal, nextVal, orig, user.name, now, field.id, user.orgId);
 
-    // Sync key fields back to parent case when edited
-    if (doc.case_id && field.field_key === "reference_number" && nextVal) {
-      db.prepare("UPDATE cases SET reference_number = ?, updated_at = ? WHERE id = ? AND org_id = ?").run(
-        nextVal,
-        now,
-        doc.case_id,
-        user.orgId
-      );
-    }
-    if (doc.case_id && field.field_key === "deadline_date" && nextVal) {
-      const iso = nextVal.length === 10 ? `${nextVal}T17:00:00.000Z` : nextVal;
-      db.prepare("UPDATE cases SET deadline_at = ?, updated_at = ? WHERE id = ? AND org_id = ?").run(
-        iso,
-        now,
-        doc.case_id,
-        user.orgId
-      );
-    }
+      // Sync key fields back to parent case when edited
+      if (doc.case_id && field.field_key === "reference_number" && nextVal) {
+        db.prepare("UPDATE cases SET reference_number = ?, updated_at = ? WHERE id = ? AND org_id = ?").run(
+          nextVal,
+          now,
+          doc.case_id,
+          user.orgId
+        );
+      }
+      if (doc.case_id && field.field_key === "deadline_date" && nextVal) {
+        const dt = new Date(nextVal.length === 10 ? `${nextVal}T17:00:00.000Z` : nextVal);
+        if (!Number.isNaN(dt.getTime())) {
+          db.prepare("UPDATE cases SET deadline_at = ?, updated_at = ? WHERE id = ? AND org_id = ?").run(
+            dt.toISOString(),
+            now,
+            doc.case_id,
+            user.orgId
+          );
+        }
+      }
 
-    recordAuditEvent({
-      orgId: user.orgId,
-      actorUserId: user.id,
-      actorLabel: `${user.name} (${user.email})`,
-      action: "field.corrected",
-      entityType: "document",
-      entityId: id,
-      payload: { fieldKey: field.field_key, from: field.field_value, to: nextVal },
+      recordAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        actorLabel: `${user.name} (${user.email})`,
+        action: "field.corrected",
+        entityType: "document",
+        entityId: id,
+        payload: { fieldKey: field.field_key, from: field.field_value, to: nextVal },
+      });
     });
 
     return NextResponse.json({ ok: true });
@@ -149,34 +153,36 @@ export async function PATCH(
         { status: 403 }
       );
     }
-    db.prepare("UPDATE documents SET status = 'verified', overall_confidence = MAX(overall_confidence, 0.95), updated_at = ? WHERE id = ? AND org_id = ?").run(
-      now,
-      id,
-      user.orgId
-    );
-    if (doc.case_id) {
-      db.prepare(`
-        INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-        VALUES (?, ?, ?, 'document_verified', ?, ?, ?, ?, ?)
-      `).run(
-        generateId("evt"),
-        user.orgId,
-        doc.case_id,
-        `Extraction verified for ${doc.filename}`,
-        `Verified by ${user.name} (${user.role}).`,
-        user.id,
-        `${user.name} (${user.email})`,
-        now
+    withTransaction(() => {
+      db.prepare("UPDATE documents SET status = 'verified', overall_confidence = MAX(overall_confidence, 0.95), updated_at = ? WHERE id = ? AND org_id = ?").run(
+        now,
+        id,
+        user.orgId
       );
-    }
-    recordAuditEvent({
-      orgId: user.orgId,
-      actorUserId: user.id,
-      actorLabel: `${user.name} (${user.email})`,
-      action: "document.verified",
-      entityType: "document",
-      entityId: id,
-      payload: { previousStatus: doc.status },
+      if (doc.case_id) {
+        db.prepare(`
+          INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+          VALUES (?, ?, ?, 'document_verified', ?, ?, ?, ?, ?)
+        `).run(
+          generateId("evt"),
+          user.orgId,
+          doc.case_id,
+          `Extraction verified for ${doc.filename}`,
+          `Verified by ${user.name} (${user.role}).`,
+          user.id,
+          `${user.name} (${user.email})`,
+          now
+        );
+      }
+      recordAuditEvent({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        actorLabel: `${user.name} (${user.email})`,
+        action: "document.verified",
+        entityType: "document",
+        entityId: id,
+        payload: { previousStatus: doc.status },
+      });
     });
     return NextResponse.json({ ok: true, status: "verified" });
   }

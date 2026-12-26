@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getDb, ensureDefaultRoutingRules } from "@/lib/db";
+import { getDb, ensureDefaultRoutingRules, withTransaction } from "@/lib/db";
 import { attachSessionCookie } from "@/lib/auth";
 import { generateId, hashPassword } from "@/lib/crypto-core";
 import { recordAuditEvent } from "@/lib/audit";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 const schema = z.object({
   orgName: z.string().min(2).max(80),
@@ -13,6 +14,9 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, "auth:signup", 10, 15 * 60_000);
+  if (limited) return limited;
+
   try {
     const body = schema.parse(await req.json());
     const db = getDb();
@@ -38,25 +42,27 @@ export async function POST(req: NextRequest) {
     const slug = `${baseSlug || "org"}-${orgId.slice(-4)}`;
     const now = new Date().toISOString();
 
-    db.prepare(`
-      INSERT INTO organisations (id, name, slug, created_at) VALUES (?, ?, ?, ?)
-    `).run(orgId, body.orgName.trim(), slug, now);
+    withTransaction(() => {
+      db.prepare(`
+        INSERT INTO organisations (id, name, slug, created_at) VALUES (?, ?, ?, ?)
+      `).run(orgId, body.orgName.trim(), slug, now);
 
-    db.prepare(`
-      INSERT INTO users (id, org_id, email, name, password_hash, role, created_at)
-      VALUES (?, ?, ?, ?, ?, 'owner', ?)
-    `).run(userId, orgId, email, body.name.trim(), hashPassword(body.password), now);
+      db.prepare(`
+        INSERT INTO users (id, org_id, email, name, password_hash, role, created_at)
+        VALUES (?, ?, ?, ?, ?, 'owner', ?)
+      `).run(userId, orgId, email, body.name.trim(), hashPassword(body.password), now);
 
-    ensureDefaultRoutingRules(orgId);
+      ensureDefaultRoutingRules(orgId);
 
-    recordAuditEvent({
-      orgId,
-      actorUserId: userId,
-      actorLabel: `${body.name.trim()} (${email})`,
-      action: "org.created",
-      entityType: "organisation",
-      entityId: orgId,
-      payload: { orgName: body.orgName.trim(), slug },
+      recordAuditEvent({
+        orgId,
+        actorUserId: userId,
+        actorLabel: `${body.name.trim()} (${email})`,
+        action: "org.created",
+        entityType: "organisation",
+        entityId: orgId,
+        payload: { orgName: body.orgName.trim(), slug },
+      });
     });
 
     const res = NextResponse.json(

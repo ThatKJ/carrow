@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { readPrivateBlob } from "@/lib/storage";
+import { readPrivateBlobForOrg } from "@/lib/storage";
 
 export async function GET(
   _req: NextRequest,
@@ -23,7 +23,7 @@ export async function GET(
   }
 
   try {
-    const buf = readPrivateBlob(doc.storage_key);
+    const buf = readPrivateBlobForOrg(user.orgId, doc.storage_key);
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {

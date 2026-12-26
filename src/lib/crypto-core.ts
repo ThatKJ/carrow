@@ -4,20 +4,46 @@ export const DEFAULT_SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
 
 let cachedEphemeralSecret: string | null = null;
 
+const WEAK_SECRET_PATTERNS = [
+  "replace-with",
+  "changeme",
+  "secret",
+  "password",
+  "example",
+  "default",
+  "12345678",
+];
+
+export function isWeakSessionSecret(secret: string | undefined | null): boolean {
+  if (!secret || secret.trim().length < 32) return true;
+  const lower = secret.toLowerCase();
+  if (WEAK_SECRET_PATTERNS.some((p) => lower.includes(p))) return true;
+  // Require at least 10 distinct characters to reject repeated-char secrets
+  if (new Set(secret).size < 10) return true;
+  return false;
+}
+
 export function getSessionSecret(): string {
   const configured = process.env.CARROW_SESSION_SECRET;
-  if (configured && configured.length >= 16) {
+  if (configured && !isWeakSessionSecret(configured)) {
     return configured;
   }
   if (process.env.NODE_ENV === "production") {
-    // Allow local `next start` smoke tests while clearly warning in logs.
-    if (!cachedEphemeralSecret) {
-      console.warn(
-        "[carrow-security] CARROW_SESSION_SECRET not set; using ephemeral in-memory secret."
-      );
-      cachedEphemeralSecret = crypto.randomBytes(32).toString("hex");
+    if (process.env.CARROW_ALLOW_EPHEMERAL_SECRET === "1") {
+      if (!cachedEphemeralSecret) {
+        console.warn(
+          "[carrow-security] CARROW_ALLOW_EPHEMERAL_SECRET=1 set; using ephemeral in-memory secret."
+        );
+        cachedEphemeralSecret = crypto.randomBytes(32).toString("hex");
+      }
+      return cachedEphemeralSecret;
     }
-    return cachedEphemeralSecret;
+    throw new Error(
+      "[carrow-security] Refusing to sign/verify sessions in production without a strong CARROW_SESSION_SECRET (>= 32 high-entropy characters)."
+    );
+  }
+  if (configured && configured.length >= 16) {
+    return configured;
   }
   if (!cachedEphemeralSecret) {
     // Stable across Next.js dev HMR reloads inside the same process.

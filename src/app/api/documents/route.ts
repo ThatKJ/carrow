@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ingestAndProcessDocument } from "@/lib/workflow";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import {
+  checkRequestByteLimit,
+  MAX_BATCH_UPLOAD_BYTES,
+  MAX_UPLOAD_BYTES,
+} from "@/lib/storage";
 
 export async function GET(req: NextRequest) {
   const auth = await requireSession();
@@ -59,6 +65,17 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const { user } = auth;
 
+  const limited = enforceRateLimit(req, "documents:upload", 30, 60_000, user.orgId);
+  if (limited) return limited;
+
+  const sizeCheck = checkRequestByteLimit(
+    req.headers.get("content-length"),
+    MAX_BATCH_UPLOAD_BYTES
+  );
+  if (!sizeCheck.ok) {
+    return NextResponse.json({ error: sizeCheck.error }, { status: 413 });
+  }
+
   try {
     const form = await req.formData();
     const files = form.getAll("files").filter((f): f is File => f instanceof File);
@@ -73,6 +90,23 @@ export async function POST(req: NextRequest) {
         { error: "Maximum 20 files per batch upload." },
         { status: 400 }
       );
+    }
+
+    let aggregateBytes = 0;
+    for (const file of files) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: `File '${file.name}' exceeds 20 MB limit.` },
+          { status: 413 }
+        );
+      }
+      aggregateBytes += file.size;
+      if (aggregateBytes > MAX_BATCH_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: "Batch upload exceeds 25 MB aggregate limit." },
+          { status: 413 }
+        );
+      }
     }
 
     const modeRaw = form.get("mode");
