@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Newsreader } from "next/font/google";
+import { Inter, DM_Mono } from "next/font/google";
 import "./globals.css";
 
 const inter = Inter({
@@ -8,16 +8,9 @@ const inter = Inter({
   display: "swap",
 });
 
-const newsreader = Newsreader({
+const dmMono = DM_Mono({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
-  variable: "--font-display",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
+  weight: ["400", "500"],
   variable: "--font-mono",
   display: "swap",
 });
@@ -34,11 +27,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html
-      lang="en"
-      className={`${inter.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
-    >
-      <body className="font-sans bg-[#FAFAF9] text-[#141413] selection:bg-emerald-100 selection:text-emerald-950">
+    <html lang="en" className={`${inter.variable} ${dmMono.variable}`}>
+      <body className="font-sans bg-white text-[#030712] selection:bg-[#EBF3FA] selection:text-[#030712]">
         {children}
       </body>
     </html>

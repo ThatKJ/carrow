@@ -39,25 +39,33 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 flex flex-col justify-center items-center px-4 py-12">
-      <div className="w-full max-w-[400px]">
-        <div className="mb-6 flex justify-center">
+    <div className="min-h-screen bg-white text-[#030712] flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[680px] h-[300px] rounded-full bg-[radial-gradient(ellipse_at_top,rgba(143,176,210,0.16)_0%,rgba(255,255,255,0)_70%)]"
+      />
+
+      <div className="relative w-full max-w-[410px] animate-subtle">
+        <div className="mb-7 flex justify-center">
           <Link href="/">
-            <CarrowLogo size={28} />
+            <CarrowLogo size={26} />
           </Link>
         </div>
 
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 shadow-sm">
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-zinc-950">
+        <div className="bg-white border border-black/[0.08] rounded-[22px] p-7 shadow-[0_24px_64px_-28px_rgba(3,7,18,0.12)]">
+          <div className="font-mono-data text-[10.5px] uppercase tracking-[0.08em] text-[#6B7280] mb-1.5">
+            NEW TENANT WORKSPACE
+          </div>
+          <h1 className="font-display text-[24px] font-semibold text-[#030712]">
             Create your organisation
           </h1>
-          <p className="mt-1 text-[13px] text-zinc-500">
-            Isolated tenant workspace with default routing rules and audit chain.
+          <p className="mt-1 text-[13.5px] text-[#6B7280]">
+            Isolated workspace with default routing rules and audit chain.
           </p>
 
-          <form onSubmit={onSubmit} className="mt-5 space-y-3.5">
+          <form onSubmit={onSubmit} className="mt-6 space-y-4">
             <div>
-              <label className="block text-[12px] font-medium text-zinc-700 mb-1">
+              <label className="block text-[12px] font-medium text-[#171C33] mb-1.5">
                 Organisation name
               </label>
               <input
@@ -66,11 +74,11 @@ export default function SignupPage() {
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 placeholder="Northshore Property Ops"
-                className="w-full px-3 py-2 rounded-md border border-zinc-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[13.5px] focus:outline-none focus:ring-2 focus:ring-[#8FB0D2]/40 focus:border-[#030712]"
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-zinc-700 mb-1">
+              <label className="block text-[12px] font-medium text-[#171C33] mb-1.5">
                 Your name
               </label>
               <input
@@ -79,11 +87,11 @@ export default function SignupPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Alex Rivera"
-                className="w-full px-3 py-2 rounded-md border border-zinc-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[13.5px] focus:outline-none focus:ring-2 focus:ring-[#8FB0D2]/40 focus:border-[#030712]"
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-zinc-700 mb-1">
+              <label className="block text-[12px] font-medium text-[#171C33] mb-1.5">
                 Work email
               </label>
               <input
@@ -92,11 +100,11 @@ export default function SignupPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="alex@company.com"
-                className="w-full px-3 py-2 rounded-md border border-zinc-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[13.5px] focus:outline-none focus:ring-2 focus:ring-[#8FB0D2]/40 focus:border-[#030712]"
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-zinc-700 mb-1">
+              <label className="block text-[12px] font-medium text-[#171C33] mb-1.5">
                 Password (min 8 chars)
               </label>
               <input
@@ -106,12 +114,12 @@ export default function SignupPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full px-3 py-2 rounded-md border border-zinc-200 text-[13px] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[13.5px] focus:outline-none focus:ring-2 focus:ring-[#8FB0D2]/40 focus:border-[#030712]"
               />
             </div>
 
             {error && (
-              <div className="p-2.5 rounded-md border border-rose-200 bg-rose-50 text-[12.5px] text-rose-700">
+              <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-[12.5px] text-rose-700">
                 {error}
               </div>
             )}
@@ -119,16 +127,16 @@ export default function SignupPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2 rounded-md bg-zinc-950 text-white text-[13px] font-medium hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-full py-2.5 rounded-full bg-[#000000] text-white text-[13.5px] font-medium hover:bg-[#171C33] disabled:opacity-50 transition-colors cursor-pointer"
             >
               {loading ? "Creating workspace..." : "Create workspace"}
             </button>
           </form>
         </div>
 
-        <p className="mt-4 text-center text-[13px] text-zinc-600">
+        <p className="mt-5 text-center text-[13px] text-[#6B7280]">
           Already have an account?{" "}
-          <Link href="/login" className="text-zinc-950 font-medium underline underline-offset-4">
+          <Link href="/login" className="text-[#030712] font-medium underline underline-offset-4">
             Sign in
           </Link>
         </p>

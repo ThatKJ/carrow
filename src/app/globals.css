@@ -1,18 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  /* Carrow Visual Identity — Editorial Paper, Architectural Ink & Forest Seal */
-  --bg-paper: #f7f6f2;
-  --bg-canvas: #fafaf9;
+  /* Carrow Visual Identity — Swiss-Modernist Precision (Voice OS Tone) */
+  --bg-paper: #ffffff;
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
-  --bg-subtle: #f3f2ed;
-  --border: #e5e3dc;
-  --border-strong: #d4d1c7;
-  --ink-primary: #141413;
-  --ink-secondary: #57534e;
-  --ink-muted: #78716c;
-  --seal-forest: #0f5132;
-  --accent: #1d4ed8;
+  --bg-subtle: #f8fafc;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --ink-primary: #030712;
+  --ink-secondary: #171c33;
+  --ink-muted: #6b7280;
+  --accent-sky: #8fb0d2;
+  --accent-sky-soft: #ebf3fa;
+  --accent: #2563eb;
   --accent-emerald: #047857;
   --accent-violet: #6d28d9;
   --accent-amber: #b45309;
@@ -36,12 +37,13 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #0f5132;
+  outline: 2px solid #030712;
   outline-offset: 2px;
 }
 
 .font-display {
-  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  letter-spacing: -0.04em;
 }
 
 .font-mono-data {
@@ -52,7 +54,7 @@ textarea:focus-visible {
 @keyframes subtle-fade {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -60,8 +62,24 @@ textarea:focus-visible {
   }
 }
 
+@keyframes notch-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
 .animate-subtle {
-  animation: subtle-fade 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: subtle-fade 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-notch-dot {
+  animation: notch-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 .interactive-lift {
@@ -72,11 +90,12 @@ textarea:focus-visible {
 
 .interactive-lift:hover {
   transform: translateY(-1px);
-  box-shadow: 0 8px 24px -14px rgba(20, 20, 19, 0.14);
+  box-shadow: 0 12px 32px -16px rgba(3, 7, 18, 0.14);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-subtle,
+  .animate-notch-dot,
   .interactive-lift {
     animation: none !important;
     transition: none !important;
