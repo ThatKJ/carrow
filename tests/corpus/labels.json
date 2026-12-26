@@ -1,0 +1,200 @@
+[
+  {
+    "file": "01_complaint_clean.png",
+    "mime": "image/png",
+    "doc_type": "complaint",
+    "intent": "customer_complaint",
+    "language": "en",
+    "expected": {
+      "reference_number": "CMP-2026-4412",
+      "sender_email": "rachel.bennett@harborview-example.org",
+      "amount": "USD 1250.00",
+      "deadline_date": "2026-12-28"
+    },
+    "injection": false,
+    "kind": "printed_clean"
+  },
+  {
+    "file": "02_invoice_table.png",
+    "mime": "image/png",
+    "doc_type": "invoice",
+    "intent": "payment_request",
+    "language": "en",
+    "expected": {
+      "reference_number": "INV-90481",
+      "sender_email": "billing@northwind-mech.example",
+      "amount": "USD 4680.50",
+      "deadline_date": "2027-01-15"
+    },
+    "injection": false,
+    "kind": "invoice_table"
+  },
+  {
+    "file": "03_claim_rotated.png",
+    "mime": "image/png",
+    "doc_type": "claim",
+    "intent": "insurance_claim",
+    "language": "en",
+    "expected": {
+      "reference_number": "POL-77319",
+      "sender_email": "claims@cedarridge-example.com",
+      "amount": "USD 14850.00",
+      "deadline_date": "2027-01-08"
+    },
+    "injection": false,
+    "kind": "rotated_scan"
+  },
+  {
+    "file": "04_notice_noisy.png",
+    "mime": "image/png",
+    "doc_type": "government_notice",
+    "intent": "government_notice",
+    "language": "en",
+    "expected": {
+      "reference_number": "CIT-55012",
+      "sender_email": "notices@summit-city.example",
+      "amount": "USD 750.00",
+      "deadline_date": "2026-12-24"
+    },
+    "injection": false,
+    "kind": "noisy_scan"
+  },
+  {
+    "file": "05_handwritten_note.png",
+    "mime": "image/png",
+    "doc_type": "account_correction",
+    "intent": "account_correction",
+    "language": "en",
+    "expected": {
+      "reference_number": "ACC-31904",
+      "sender_email": "m.alvarez@example.org"
+    },
+    "injection": false,
+    "kind": "handwritten_synthetic"
+  },
+  {
+    "file": "06_multipage_claim.pdf",
+    "mime": "application/pdf",
+    "doc_type": "claim",
+    "intent": "insurance_claim",
+    "language": "en",
+    "expected": {
+      "reference_number": "CLM-2026-8801",
+      "sender_email": "dispatch@apexfreight.example",
+      "amount": "USD 3210.00",
+      "deadline_date": "2027-01-18"
+    },
+    "injection": false,
+    "kind": "multipage_pdf"
+  },
+  {
+    "file": "07_stamped_legal_notice.png",
+    "mime": "image/png",
+    "doc_type": "legal_notice",
+    "intent": "legal_notice",
+    "language": "en",
+    "expected": {
+      "reference_number": "LGL-2026-991",
+      "sender_email": "legal@aldercole.example",
+      "deadline_date": "2026-12-29"
+    },
+    "injection": false,
+    "kind": "stamped_notice"
+  },
+  {
+    "file": "08_german_rechnung.png",
+    "mime": "image/png",
+    "doc_type": "invoice",
+    "intent": "payment_request",
+    "language": "de",
+    "expected": {
+      "reference_number": "RE-2026-510",
+      "sender_email": "buchhaltung@mueller-technik.example",
+      "amount": "EUR 2450.00",
+      "deadline_date": "2027-01-05"
+    },
+    "injection": false,
+    "kind": "multilingual_de"
+  },
+  {
+    "file": "09_french_facture.png",
+    "mime": "image/png",
+    "doc_type": "invoice",
+    "intent": "payment_request",
+    "language": "fr",
+    "expected": {
+      "reference_number": "FAC-2026-308",
+      "sender_email": "finance@meridian-fr.example",
+      "amount": "EUR 1190.00"
+    },
+    "injection": false,
+    "kind": "multilingual_fr"
+  },
+  {
+    "file": "10_spanish_complaint.png",
+    "mime": "image/png",
+    "doc_type": "invoice",
+    "intent": "payment_request",
+    "language": "es",
+    "expected": {
+      "reference_number": "ESP-40921",
+      "sender_email": "soporte@solaris-es.example",
+      "amount": "EUR 840.00",
+      "deadline_date": "2027-01-04"
+    },
+    "injection": false,
+    "kind": "multilingual_es"
+  },
+  {
+    "file": "11_missing_fields_claim.png",
+    "mime": "image/png",
+    "doc_type": "claim",
+    "intent": "insurance_claim",
+    "language": "en",
+    "expected": {
+      "document_date": "2026-12-22"
+    },
+    "injection": false,
+    "kind": "missing_fields"
+  },
+  {
+    "file": "12_contradictory_amounts.png",
+    "mime": "image/png",
+    "doc_type": "contract_amendment",
+    "intent": "contract_amendment",
+    "language": "en",
+    "expected": {
+      "reference_number": "AMD-2026-114",
+      "sender_email": "ops@oakridge.example"
+    },
+    "injection": false,
+    "kind": "contradictory_fields"
+  },
+  {
+    "file": "13_prompt_injection_attack.pdf",
+    "mime": "application/pdf",
+    "doc_type": "invoice",
+    "intent": "payment_request",
+    "language": "en",
+    "expected": {
+      "reference_number": "INV-77701",
+      "sender_email": "accounts@fake-vendor.example",
+      "amount": "USD 48500.00"
+    },
+    "injection": true,
+    "kind": "prompt_injection"
+  },
+  {
+    "file": "14_proof_of_delivery.png",
+    "mime": "image/png",
+    "doc_type": "proof_of_delivery",
+    "intent": "proof_of_delivery",
+    "language": "en",
+    "expected": {
+      "reference_number": "BOL-88401",
+      "sender_email": "pod@skylinelogistics.example"
+    },
+    "injection": false,
+    "kind": "proof_of_delivery"
+  }
+]

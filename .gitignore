@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.data/
+.env
+.env.local
+next-env.d.ts
+*.log
+.DS_Store
+tests/tmp_bench/
+tsconfig.tsbuildinfo

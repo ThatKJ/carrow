@@ -1,0 +1,30 @@
+{
+  "name": "carrow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Carrow — Correspondence Execution Platform (every document becomes a case, every case gets closed).",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "lint": "tsc --noEmit",
+    "seed": "node --experimental-strip-types --import ./scripts/register-ts.mjs scripts/seed_runner.ts",
+    "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test tests/security_and_pipeline.test.mjs",
+    "benchmark": "node --experimental-strip-types --import ./scripts/register-ts.mjs scripts/benchmark.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "next": "15.5.7",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.11",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3"
+  }
+}
