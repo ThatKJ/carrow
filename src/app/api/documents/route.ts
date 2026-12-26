@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { withOrgDb } from "@/lib/runtime-db";
 import { ingestAndProcessDocument } from "@/lib/workflow";
 import { enforceDistributedRateLimit } from "@/lib/distributed-rate-limit";
 import {
@@ -13,7 +13,6 @@ export async function GET(req: NextRequest) {
   const auth = await requireSession();
   if ("error" in auth) return auth.error;
   const { user } = auth;
-  const db = getDb();
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
@@ -22,40 +21,45 @@ export async function GET(req: NextRequest) {
   const security = url.searchParams.get("security");
   const q = url.searchParams.get("q")?.trim();
 
-  const clauses = ["d.org_id = ?"];
-  const args: (string | number)[] = [user.orgId];
+  const rows = await withOrgDb(user.orgId, async (db) => {
+    const clauses = ["d.org_id = ?"];
+    const args: (string | number)[] = [user.orgId];
 
-  if (status && status !== "all") {
-    clauses.push("d.status = ?");
-    args.push(status);
-  }
-  if (intent && intent !== "all") {
-    clauses.push("d.intent = ?");
-    args.push(intent);
-  }
-  if (language && language !== "all") {
-    clauses.push("d.language = ?");
-    args.push(language);
-  }
-  if (security === "flagged") {
-    clauses.push("d.security_flags_json != '[]'");
-  }
-  if (q) {
-    clauses.push("(d.filename LIKE ? OR d.ocr_text LIKE ? OR c.case_number LIKE ?)");
-    const like = `%${q}%`;
-    args.push(like, like, like);
-  }
+    if (status && status !== "all") {
+      clauses.push("d.status = ?");
+      args.push(status);
+    }
+    if (intent && intent !== "all") {
+      clauses.push("d.intent = ?");
+      args.push(intent);
+    }
+    if (language && language !== "all") {
+      clauses.push("d.language = ?");
+      args.push(language);
+    }
+    if (security === "flagged") {
+      clauses.push(
+        db.dialect === "postgres"
+          ? "d.security_flags_json::text != '[]'"
+          : "d.security_flags_json != '[]'"
+      );
+    }
+    if (q) {
+      clauses.push("(d.filename LIKE ? OR d.ocr_text LIKE ? OR c.case_number LIKE ?)");
+      const like = `%${q}%`;
+      args.push(like, like, like);
+    }
 
-  const rows = db
-    .prepare(`
-      SELECT d.*, c.case_number, c.title as case_title, c.department
-      FROM documents d
-      LEFT JOIN cases c ON c.id = d.case_id AND c.org_id = d.org_id
-      WHERE ${clauses.join(" AND ")}
-      ORDER BY d.created_at DESC
-      LIMIT 200
-    `)
-    .all(...args);
+    return db.all(
+      `SELECT d.*, c.case_number, c.title as case_title, c.department
+       FROM documents d
+       LEFT JOIN cases c ON c.id = d.case_id AND c.org_id = d.org_id
+       WHERE ${clauses.join(" AND ")}
+       ORDER BY d.created_at DESC
+       LIMIT 200`,
+      args
+    );
+  });
 
   return NextResponse.json({ documents: rows });
 }
@@ -115,10 +119,12 @@ export async function POST(req: NextRequest) {
     const existingCaseIdRaw = form.get("caseId");
     let existingCaseId: string | null = null;
     if (typeof existingCaseIdRaw === "string" && existingCaseIdRaw.length > 0) {
-      const db = getDb();
-      const owns = db
-        .prepare("SELECT id FROM cases WHERE id = ? AND org_id = ?")
-        .get(existingCaseIdRaw, user.orgId);
+      const owns = await withOrgDb(user.orgId, (db) =>
+        db.get("SELECT id FROM cases WHERE id = ? AND org_id = ?", [
+          existingCaseIdRaw,
+          user.orgId,
+        ])
+      );
       if (owns) existingCaseId = existingCaseIdRaw;
     }
 

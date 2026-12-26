@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
-import { readPrivateBlobForOrg } from "@/lib/storage";
+import { withOrgDb } from "@/lib/runtime-db";
+import { readBlobAuto } from "@/lib/s3-storage";
 
 export async function GET(
   _req: NextRequest,
@@ -12,18 +12,18 @@ export async function GET(
   const { user } = auth;
   const { id } = await ctx.params;
 
-  const db = getDb();
-  const doc = db
-    .prepare("SELECT storage_key, mime_type, filename FROM documents WHERE id = ? AND org_id = ?")
-    .get(id, user.orgId) as
-    | { storage_key: string; mime_type: string; filename: string }
-    | undefined;
+  const doc = await withOrgDb(user.orgId, (db) =>
+    db.get<{ storage_key: string; mime_type: string; filename: string }>(
+      "SELECT storage_key, mime_type, filename FROM documents WHERE id = ? AND org_id = ?",
+      [id, user.orgId]
+    )
+  );
   if (!doc) {
     return NextResponse.json({ error: "Document not found." }, { status: 404 });
   }
 
   try {
-    const buf = readPrivateBlobForOrg(user.orgId, doc.storage_key);
+    const buf = await readBlobAuto(user.orgId, doc.storage_key);
     return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {

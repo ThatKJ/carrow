@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { getDb } from "./db";
+import { withOrgDb, withSystemDb } from "./runtime-db";
 import {
   DEFAULT_SESSION_TTL_SEC,
   sha256Hex,
@@ -17,16 +17,9 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const parsed = verifySessionToken(token);
   if (!parsed) return null;
 
-  const db = getDb();
-  const row = db
-    .prepare(`
-      SELECT u.id, u.org_id, u.email, u.name, u.role, o.name as org_name, o.slug as org_slug
-      FROM users u
-      JOIN organisations o ON o.id = u.org_id
-      WHERE u.id = ? AND u.org_id = ?
-    `)
-    .get(parsed.uid, parsed.oid) as
-    | {
+  const row = await withSystemDb(async (db) => {
+    if (db.dialect === "postgres") {
+      return db.get<{
         id: string;
         org_id: string;
         email: string;
@@ -34,8 +27,24 @@ export async function getSessionUser(): Promise<SessionUser | null> {
         role: UserRole;
         org_name: string;
         org_slug: string;
-      }
-    | undefined;
+      }>("SELECT * FROM auth_lookup_session_user(?, ?)", [parsed.uid, parsed.oid]);
+    }
+    return db.get<{
+      id: string;
+      org_id: string;
+      email: string;
+      name: string;
+      role: UserRole;
+      org_name: string;
+      org_slug: string;
+    }>(
+      `SELECT u.id, u.org_id, u.email, u.name, u.role, o.name as org_name, o.slug as org_slug
+       FROM users u
+       JOIN organisations o ON o.id = u.org_id
+       WHERE u.id = ? AND u.org_id = ?`,
+      [parsed.uid, parsed.oid]
+    );
+  });
 
   if (!row) return null;
   return {
@@ -99,34 +108,47 @@ export function clearSessionCookie(res: NextResponse): void {
   });
 }
 
-export function authenticateApiKey(
+export async function authenticateApiKey(
   authHeader: string | null
-): { orgId: string; keyId: string; name: string } | null {
+): Promise<{ orgId: string; keyId: string; name: string } | null> {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
   const rawKey = authHeader.slice(7).trim();
   if (!rawKey.startsWith("crw_")) return null;
   const hash = sha256Hex(rawKey);
-  const db = getDb();
-  const row = db
-    .prepare(
-      "SELECT id, org_id, name, revoked_at, expires_at FROM api_keys WHERE key_hash = ?"
-    )
-    .get(hash) as
-    | {
+
+  const row = await withSystemDb(async (db) => {
+    if (db.dialect === "postgres") {
+      return db.get<{
         id: string;
         org_id: string;
         name: string;
         revoked_at: string | null;
         expires_at: string | null;
-      }
-    | undefined;
+      }>("SELECT * FROM auth_lookup_api_key_by_hash(?)", [hash]);
+    }
+    return db.get<{
+      id: string;
+      org_id: string;
+      name: string;
+      revoked_at: string | null;
+      expires_at: string | null;
+    }>(
+      "SELECT id, org_id, name, revoked_at, expires_at FROM api_keys WHERE key_hash = ?",
+      [hash]
+    );
+  });
+
   if (!row || row.revoked_at) return null;
   if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
     return null;
   }
-  db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(
-    new Date().toISOString(),
-    row.id
-  );
+
+  await withOrgDb(row.org_id, async (db) => {
+    await db.run(
+      "UPDATE api_keys SET last_used_at = ? WHERE id = ? AND org_id = ?",
+      [new Date().toISOString(), row.id, row.org_id]
+    );
+  });
+
   return { orgId: row.org_id, keyId: row.id, name: row.name };
 }

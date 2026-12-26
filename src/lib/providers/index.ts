@@ -1,5 +1,5 @@
 import { runDocumentPipeline, checkLocalOcrTools } from "../pipeline";
-import { getDb } from "../db";
+import { withOrgDb } from "../runtime-db";
 import type { PipelineResult } from "../types";
 
 export interface DocumentExtractionProvider {
@@ -57,14 +57,15 @@ export const OptInCloudVlmProvider: DocumentExtractionProvider = {
 export async function selectExtractionProvider(
   orgId: string
 ): Promise<DocumentExtractionProvider> {
-  const db = getDb();
-  const org = db
-    .prepare("SELECT local_only_extraction FROM organisations WHERE id = ?")
-    .get(orgId) as { local_only_extraction: number } | undefined;
+  const org = await withOrgDb(orgId, (db) =>
+    db.get<{ local_only_extraction: number }>(
+      "SELECT local_only_extraction FROM organisations WHERE id = ?",
+      [orgId]
+    )
+  );
 
-  const localOnly = org ? org.local_only_extraction !== 0 : true;
+  const localOnly = org ? Number(org.local_only_extraction) !== 0 : true;
   if (!localOnly && (await OptInCloudVlmProvider.isConfigured())) {
-    // Future: delegate to configured cloud adapter with DPA consent logged.
     return LocalTesseractProvider;
   }
   return LocalTesseractProvider;

@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   const preLimit = await enforceDistributedRateLimit(req, "ingest:ip", 60, 60_000);
   if (preLimit) return preLimit;
 
-  const key = authenticateApiKey(req.headers.get("authorization"));
+  const key = await authenticateApiKey(req.headers.get("authorization"));
   if (!key) {
     return NextResponse.json(
       { error: "Invalid or missing Bearer API key (prefix: crw_)." },

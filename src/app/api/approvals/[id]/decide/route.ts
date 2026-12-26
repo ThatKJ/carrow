@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb, withTransaction } from "@/lib/db";
+import { withOrgDb } from "@/lib/runtime-db";
 import { generateId } from "@/lib/crypto-core";
-import { recordAuditEvent } from "@/lib/audit";
+import { recordAuditEventAsync } from "@/lib/audit";
 
 const schema = z.object({
   decision: z.enum(["approved", "rejected"]),
@@ -34,29 +34,21 @@ export async function POST(
 
   const now = new Date().toISOString();
 
-  const outcome = withTransaction((): { status: number; body: Record<string, unknown> } => {
-    const db = getDb();
-    const apr = db
-      .prepare("SELECT * FROM approvals WHERE id = ? AND org_id = ?")
-      .get(id, user.orgId) as
-      | {
-          id: string;
-          case_id: string | null;
-          document_id: string | null;
-          approval_type: string;
-          title: string;
-          status: string;
-        }
-      | undefined;
+  const outcome = await withOrgDb(user.orgId, async (db): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const apr = await db.get<{
+      id: string;
+      case_id: string | null;
+      document_id: string | null;
+      approval_type: string;
+      title: string;
+      status: string;
+    }>("SELECT * FROM approvals WHERE id = ? AND org_id = ?", [id, user.orgId]);
 
-    if (!apr) {
-      return { status: 404, body: { error: "Approval not found." } };
-    }
+    if (!apr) return { status: 404, body: { error: "Approval not found." } };
     if (apr.status !== "pending") {
       return { status: 409, body: { error: "Approval already decided." } };
     }
 
-    // Strict security rule: only owner or admin can release a security quarantine
     if (
       apr.approval_type === "security_quarantine" &&
       !["owner", "admin"].includes(user.role)
@@ -67,85 +59,78 @@ export async function POST(
       };
     }
 
-    // Atomic conditional update — guarantees single-winner under concurrent requests
-    const res = db
-      .prepare(`
-        UPDATE approvals
-        SET status = ?, decided_by = ?, decision_note = ?, proposed_payload = COALESCE(?, proposed_payload), decided_at = ?
-        WHERE id = ? AND org_id = ? AND status = 'pending'
-      `)
-      .run(
+    const res = await db.run(
+      `UPDATE approvals
+       SET status = ?, decided_by = ?, decision_note = ?, proposed_payload = COALESCE(?, proposed_payload), decided_at = ?
+       WHERE id = ? AND org_id = ? AND status = 'pending'`,
+      [
         b.decision,
         `${user.name} (${user.email})`,
         b.note?.trim() || null,
         b.editedPayload ?? null,
         now,
         id,
-        user.orgId
-      );
+        user.orgId,
+      ]
+    );
 
-    if (Number(res.changes) !== 1) {
+    if (res.changes !== 1) {
       return { status: 409, body: { error: "Approval already decided." } };
     }
 
     if (apr.approval_type === "security_quarantine" && apr.document_id) {
-      db.prepare("UPDATE documents SET status = ?, updated_at = ? WHERE id = ? AND org_id = ?").run(
-        b.decision === "approved" ? "needs_review" : "failed",
-        now,
-        apr.document_id,
-        user.orgId
+      await db.run(
+        "UPDATE documents SET status = ?, updated_at = ? WHERE id = ? AND org_id = ?",
+        [b.decision === "approved" ? "needs_review" : "failed", now, apr.document_id, user.orgId]
       );
     }
 
     if (apr.case_id) {
-      // Only auto-close on case_closure approval if no other pending approvals or quarantined docs remain
       let nextCaseStatus = "in_review";
       if (b.decision === "approved" && apr.approval_type === "case_closure") {
-        const remainingPending = db
-          .prepare(
-            "SELECT COUNT(*) as c FROM approvals WHERE case_id = ? AND org_id = ? AND status = 'pending'"
-          )
-          .get(apr.case_id, user.orgId) as { c: number };
-        const quarantined = db
-          .prepare(
-            "SELECT COUNT(*) as c FROM documents WHERE case_id = ? AND org_id = ? AND status = 'quarantined'"
-          )
-          .get(apr.case_id, user.orgId) as { c: number };
-        if (remainingPending.c === 0 && quarantined.c === 0) {
+        const remainingPending = await db.get<{ c: string | number }>(
+          "SELECT COUNT(*) as c FROM approvals WHERE case_id = ? AND org_id = ? AND status = 'pending'",
+          [apr.case_id, user.orgId]
+        );
+        const quarantined = await db.get<{ c: string | number }>(
+          "SELECT COUNT(*) as c FROM documents WHERE case_id = ? AND org_id = ? AND status = 'quarantined'",
+          [apr.case_id, user.orgId]
+        );
+        if (Number(remainingPending?.c ?? 0) === 0 && Number(quarantined?.c ?? 0) === 0) {
           nextCaseStatus = "closed";
         }
       }
 
       if (nextCaseStatus === "closed") {
-        db.prepare(
-          "UPDATE cases SET status = 'closed', closed_at = ?, updated_at = ? WHERE id = ? AND org_id = ?"
-        ).run(now, now, apr.case_id, user.orgId);
+        await db.run(
+          "UPDATE cases SET status = 'closed', closed_at = ?, updated_at = ? WHERE id = ? AND org_id = ?",
+          [now, now, apr.case_id, user.orgId]
+        );
       } else {
-        db.prepare("UPDATE cases SET status = ?, updated_at = ? WHERE id = ? AND org_id = ?").run(
-          nextCaseStatus,
-          now,
-          apr.case_id,
-          user.orgId
+        await db.run(
+          "UPDATE cases SET status = ?, updated_at = ? WHERE id = ? AND org_id = ?",
+          [nextCaseStatus, now, apr.case_id, user.orgId]
         );
       }
 
-      db.prepare(`
-        INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        generateId("evt"),
-        user.orgId,
-        apr.case_id,
-        b.decision === "approved" ? "approval_approved" : "approval_rejected",
-        `Approval ${b.decision}: ${apr.title}`,
-        b.note?.trim() || (b.decision === "approved" ? "Approved by human reviewer." : "Rejected."),
-        user.id,
-        `${user.name} (${user.email})`,
-        now
+      await db.run(
+        `INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          generateId("evt"),
+          user.orgId,
+          apr.case_id,
+          b.decision === "approved" ? "approval_approved" : "approval_rejected",
+          `Approval ${b.decision}: ${apr.title}`,
+          b.note?.trim() || (b.decision === "approved" ? "Approved by human reviewer." : "Rejected."),
+          user.id,
+          `${user.name} (${user.email})`,
+          now,
+        ]
       );
     }
 
-    recordAuditEvent({
+    await recordAuditEventAsync(db, {
       orgId: user.orgId,
       actorUserId: user.id,
       actorLabel: `${user.name} (${user.email})`,

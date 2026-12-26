@@ -12,6 +12,7 @@
     "demo:property": "node --experimental-strip-types --import ./scripts/register-ts.mjs scripts/seed_property_demo.ts",
     "migrate:pg": "node scripts/migrate_postgres.mjs",
     "test": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test tests/security_and_pipeline.test.mjs tests/enterprise_hardening.test.mjs tests/postgres_rls_live.test.mjs tests/s3_and_rate_limit.test.mjs",
+    "test:e2e:pg": "node --experimental-strip-types --import ./scripts/register-ts.mjs --test tests/app_e2e_postgres_rls.test.mjs",
     "benchmark": "node --experimental-strip-types --import ./scripts/register-ts.mjs scripts/benchmark.mjs"
   },
   "dependencies": {
@@ -19,11 +20,11 @@
     "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "ioredis": "^6.2.0",
     "lucide-react": "^0.511.0",
-    "next": "15.5.7",
+    "next": "^15.5.31",
     "pg": "^8.23.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.11",

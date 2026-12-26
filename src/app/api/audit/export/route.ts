@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
-import { verifyAuditChain } from "@/lib/audit";
+import { withOrgDb } from "@/lib/runtime-db";
+import { verifyAuditChainAsync } from "@/lib/audit";
 
 function csvCell(v: unknown): string {
   const s = String(v ?? "");
@@ -15,13 +15,14 @@ export async function GET(req: NextRequest) {
   const { user } = auth;
   const format = new URL(req.url).searchParams.get("format") === "csv" ? "csv" : "json";
 
-  const db = getDb();
-  const rows = db
-    .prepare(
-      "SELECT seq, id, actor_label, action, entity_type, entity_id, payload_json, prev_hash, entry_hash, created_at FROM audit_events WHERE org_id = ? ORDER BY seq ASC"
-    )
-    .all(user.orgId) as Array<Record<string, unknown>>;
-  const chain = verifyAuditChain(user.orgId);
+  const { rows, chain } = await withOrgDb(user.orgId, async (db) => {
+    const events = await db.all<Record<string, unknown>>(
+      "SELECT seq, id, actor_label, action, entity_type, entity_id, payload_json, prev_hash, entry_hash, created_at FROM audit_events WHERE org_id = ? ORDER BY seq ASC",
+      [user.orgId]
+    );
+    const verified = await verifyAuditChainAsync(db, user.orgId);
+    return { rows: events, chain: verified };
+  });
 
   if (format === "csv") {
     const headers = [
@@ -50,7 +51,11 @@ export async function GET(req: NextRequest) {
   }
 
   return new NextResponse(
-    JSON.stringify({ exportedAt: new Date().toISOString(), organisation: user.orgName, chain, events: rows }, null, 2),
+    JSON.stringify(
+      { exportedAt: new Date().toISOString(), organisation: user.orgName, chain, events: rows },
+      null,
+      2
+    ),
     {
       status: 200,
       headers: {

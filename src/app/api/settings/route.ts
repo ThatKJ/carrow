@@ -1,45 +1,55 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb, ensureDefaultRoutingRules } from "@/lib/db";
+import { withOrgDb, ensureDefaultRoutingRulesAsync } from "@/lib/runtime-db";
 import { getExternalAdapterStatuses } from "@/lib/cloud-adapter";
-import { recordAuditEvent } from "@/lib/audit";
+import { recordAuditEventAsync } from "@/lib/audit";
 
 export async function GET() {
   const auth = await requireSession();
   if ("error" in auth) return auth.error;
   const { user } = auth;
-  ensureDefaultRoutingRules(user.orgId);
-  const db = getDb();
 
-  const org = db
-    .prepare("SELECT id, name, slug, domain, default_retention_days, confidence_threshold, local_only_extraction, created_at FROM organisations WHERE id = ?")
-    .get(user.orgId);
-  const team = db
-    .prepare("SELECT id, name, email, role, created_at FROM users WHERE org_id = ? ORDER BY created_at ASC")
-    .all(user.orgId);
-  const invites = db
-    .prepare("SELECT id, email, role, status, invited_by, expires_at, created_at FROM team_invites WHERE org_id = ? ORDER BY created_at DESC")
-    .all(user.orgId);
-  const routingRules = db
-    .prepare("SELECT * FROM routing_rules WHERE org_id = ? ORDER BY intent ASC")
-    .all(user.orgId);
-  const apiKeys = db
-    .prepare("SELECT id, name, key_prefix, scopes, last_used_at, revoked_at, created_by, created_at FROM api_keys WHERE org_id = ? ORDER BY created_at DESC")
-    .all(user.orgId);
-  const deadLetterJobs = db
-    .prepare("SELECT id, job_type, entity_id, attempts, last_error, updated_at FROM jobs WHERE org_id = ? AND status = 'dead_letter' ORDER BY updated_at DESC LIMIT 20")
-    .all(user.orgId);
+  const data = await withOrgDb(user.orgId, async (db) => {
+    await ensureDefaultRoutingRulesAsync(db, user.orgId);
 
-  return NextResponse.json({
-    org,
-    team,
-    invites,
-    routingRules,
-    apiKeys,
-    deadLetterJobs,
-    adapters: getExternalAdapterStatuses(),
+    const org = await db.get(
+      "SELECT id, name, slug, domain, default_retention_days, confidence_threshold, local_only_extraction, created_at FROM organisations WHERE id = ?",
+      [user.orgId]
+    );
+    const team = await db.all(
+      "SELECT id, name, email, role, created_at FROM users WHERE org_id = ? ORDER BY created_at ASC",
+      [user.orgId]
+    );
+    const invites = await db.all(
+      "SELECT id, email, role, status, invited_by, expires_at, created_at FROM team_invites WHERE org_id = ? ORDER BY created_at DESC",
+      [user.orgId]
+    );
+    const routingRules = await db.all(
+      "SELECT * FROM routing_rules WHERE org_id = ? ORDER BY intent ASC",
+      [user.orgId]
+    );
+    const apiKeys = await db.all(
+      "SELECT id, name, key_prefix, scopes, last_used_at, expires_at, revoked_at, created_by, created_at FROM api_keys WHERE org_id = ? ORDER BY created_at DESC",
+      [user.orgId]
+    );
+    const deadLetterJobs = await db.all(
+      "SELECT id, job_type, entity_id, attempts, last_error, updated_at FROM jobs WHERE org_id = ? AND status = 'dead_letter' ORDER BY updated_at DESC LIMIT 20",
+      [user.orgId]
+    );
+
+    return {
+      org,
+      team,
+      invites,
+      routingRules,
+      apiKeys,
+      deadLetterJobs,
+      adapters: getExternalAdapterStatuses(),
+    };
   });
+
+  return NextResponse.json(data);
 }
 
 const patchSchema = z.object({
@@ -67,45 +77,49 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Invalid settings payload." }, { status: 400 });
   }
   const b = parsed.data;
-  const db = getDb();
 
-  if (b.name !== undefined) {
-    db.prepare("UPDATE organisations SET name = ? WHERE id = ?").run(b.name.trim(), user.orgId);
-  }
-  if (b.confidenceThreshold !== undefined) {
-    db.prepare("UPDATE organisations SET confidence_threshold = ? WHERE id = ?").run(
-      b.confidenceThreshold,
-      user.orgId
-    );
-  }
-  if (b.defaultRetentionDays !== undefined) {
-    db.prepare("UPDATE organisations SET default_retention_days = ? WHERE id = ?").run(
-      b.defaultRetentionDays,
-      user.orgId
-    );
-  }
-  if (b.localOnlyExtraction !== undefined) {
-    db.prepare("UPDATE organisations SET local_only_extraction = ? WHERE id = ?").run(
-      b.localOnlyExtraction ? 1 : 0,
-      user.orgId
-    );
-  }
-  if (b.routingRule) {
-    const r = b.routingRule;
-    db.prepare(`
-      UPDATE routing_rules SET department = ?, default_sla_hours = ?, requires_approval = ?, priority = ?
-      WHERE org_id = ? AND intent = ?
-    `).run(r.department, r.defaultSlaHours, r.requiresApproval ? 1 : 0, r.priority, user.orgId, r.intent);
-  }
+  await withOrgDb(user.orgId, async (db) => {
+    if (b.name !== undefined) {
+      await db.run("UPDATE organisations SET name = ? WHERE id = ?", [b.name.trim(), user.orgId]);
+    }
+    if (b.confidenceThreshold !== undefined) {
+      await db.run("UPDATE organisations SET confidence_threshold = ? WHERE id = ?", [
+        b.confidenceThreshold,
+        user.orgId,
+      ]);
+    }
+    if (b.defaultRetentionDays !== undefined) {
+      await db.run("UPDATE organisations SET default_retention_days = ? WHERE id = ?", [
+        b.defaultRetentionDays,
+        user.orgId,
+      ]);
+    }
+    if (b.localOnlyExtraction !== undefined) {
+      const val = db.dialect === "postgres" ? b.localOnlyExtraction : b.localOnlyExtraction ? 1 : 0;
+      await db.run("UPDATE organisations SET local_only_extraction = ? WHERE id = ?", [
+        val,
+        user.orgId,
+      ]);
+    }
+    if (b.routingRule) {
+      const r = b.routingRule;
+      const reqVal = db.dialect === "postgres" ? r.requiresApproval : r.requiresApproval ? 1 : 0;
+      await db.run(
+        `UPDATE routing_rules SET department = ?, default_sla_hours = ?, requires_approval = ?, priority = ?
+         WHERE org_id = ? AND intent = ?`,
+        [r.department, r.defaultSlaHours, reqVal, r.priority, user.orgId, r.intent]
+      );
+    }
 
-  recordAuditEvent({
-    orgId: user.orgId,
-    actorUserId: user.id,
-    actorLabel: `${user.name} (${user.email})`,
-    action: "settings.updated",
-    entityType: "organisation",
-    entityId: user.orgId,
-    payload: b as Record<string, unknown>,
+    await recordAuditEventAsync(db, {
+      orgId: user.orgId,
+      actorUserId: user.id,
+      actorLabel: `${user.name} (${user.email})`,
+      action: "settings.updated",
+      entityType: "organisation",
+      entityId: user.orgId,
+      payload: b as Record<string, unknown>,
+    });
   });
 
   return NextResponse.json({ ok: true });

@@ -124,6 +124,26 @@ export function generateId(prefix = "id"): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
+function sortJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortJsonValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(value as Record<string, unknown>).sort()) {
+      out[k] = sortJsonValue((value as Record<string, unknown>)[k]);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function canonicalizeJsonString(raw: string): string {
+  try {
+    return JSON.stringify(sortJsonValue(JSON.parse(raw)));
+  } catch {
+    return raw;
+  }
+}
+
 export function computeAuditHash(
   prevHash: string,
   event: {
@@ -145,7 +165,7 @@ export function computeAuditHash(
     event.action,
     event.entityType,
     event.entityId,
-    event.payloadJson,
+    canonicalizeJsonString(event.payloadJson),
     event.createdAt,
   ].join("|");
   return sha256Hex(canonical);

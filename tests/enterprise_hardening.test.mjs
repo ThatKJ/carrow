@@ -226,7 +226,7 @@ test("atomic TaskLink claim allows strictly one winner and blocks expired/revoke
   assert.equal(Number(cExp.changes), 0);
 });
 
-test("authenticateApiKey rejects revoked and expired keys while accepting active keys", () => {
+test("authenticateApiKey rejects revoked and expired keys while accepting active keys", async () => {
   const db = getDb();
   const orgId = generateId("org");
   const now = new Date();
@@ -256,9 +256,9 @@ test("authenticateApiKey rejects revoked and expired keys while accepting active
     VALUES (?, ?, 'Revoked', 'crw_rev', ?, NULL, ?, 'admin', ?)
   `).run(generateId("key"), orgId, sha256Hex(revokedKey), now.toISOString(), now.toISOString());
 
-  assert.equal(authenticateApiKey(`Bearer ${activeKey}`)?.orgId, orgId);
-  assert.equal(authenticateApiKey(`Bearer ${expiredKey}`), null);
-  assert.equal(authenticateApiKey(`Bearer ${revokedKey}`), null);
+  assert.equal((await authenticateApiKey(`Bearer ${activeKey}`))?.orgId, orgId);
+  assert.equal(await authenticateApiKey(`Bearer ${expiredKey}`), null);
+  assert.equal(await authenticateApiKey(`Bearer ${revokedKey}`), null);
 });
 
 test("cross-document contradiction detection and near-duplicate detection work accurately", async () => {

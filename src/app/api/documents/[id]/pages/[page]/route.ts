@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
-import { readPrivateBlobForOrg } from "@/lib/storage";
+import { withOrgDb } from "@/lib/runtime-db";
+import { readBlobAuto } from "@/lib/s3-storage";
 
 export async function GET(
   _req: NextRequest,
@@ -16,19 +16,19 @@ export async function GET(
     return NextResponse.json({ error: "Invalid page number." }, { status: 400 });
   }
 
-  const db = getDb();
-  const row = db
-    .prepare(
-      "SELECT image_storage_key FROM document_pages WHERE document_id = ? AND page_number = ? AND org_id = ?"
+  const row = await withOrgDb(user.orgId, (db) =>
+    db.get<{ image_storage_key: string | null }>(
+      "SELECT image_storage_key FROM document_pages WHERE document_id = ? AND page_number = ? AND org_id = ?",
+      [id, pageNum, user.orgId]
     )
-    .get(id, pageNum, user.orgId) as { image_storage_key: string | null } | undefined;
+  );
 
   if (!row || !row.image_storage_key) {
     return NextResponse.json({ error: "Rendered page image not available." }, { status: 404 });
   }
 
   try {
-    const buf = readPrivateBlobForOrg(user.orgId, row.image_storage_key);
+    const buf = await readBlobAuto(user.orgId, row.image_storage_key);
     const mime = row.image_storage_key.endsWith(".jpg")
       ? "image/jpeg"
       : row.image_storage_key.endsWith(".webp")

@@ -1,5 +1,62 @@
 import { getDb } from "./db";
+import type { RuntimeDbClient } from "./runtime-db";
 import type { CaseStatus } from "./types";
+
+export async function validateCaseClosureAsync(
+  db: RuntimeDbClient,
+  orgId: string,
+  caseId: string
+): Promise<ClosureValidationResult> {
+  const blockers: string[] = [];
+
+  const quarantined = await db.get<{ c: string | number }>(
+    "SELECT COUNT(*) as c FROM documents WHERE case_id = ? AND org_id = ? AND status = 'quarantined'",
+    [caseId, orgId]
+  );
+  if (Number(quarantined?.c ?? 0) > 0) {
+    blockers.push(
+      `${quarantined?.c} security-quarantined document(s) must be cleared in Approvals before closing.`
+    );
+  }
+
+  const pendingApprovals = await db.get<{ c: string | number }>(
+    "SELECT COUNT(*) as c FROM approvals WHERE case_id = ? AND org_id = ? AND status = 'pending'",
+    [caseId, orgId]
+  );
+  if (Number(pendingApprovals?.c ?? 0) > 0) {
+    blockers.push(
+      `${pendingApprovals?.c} pending approval(s) must be decided before resolving or closing this case.`
+    );
+  }
+
+  const reqCond = db.dialect === "postgres" ? "rr.requires_approval = TRUE" : "rr.requires_approval = 1";
+  const requiredIntents = await db.all<{ intent: string }>(
+    `SELECT DISTINCT d.intent
+     FROM documents d
+     JOIN routing_rules rr ON rr.org_id = d.org_id AND rr.intent = d.intent
+     WHERE d.case_id = ? AND d.org_id = ? AND ${reqCond}`,
+    [caseId, orgId]
+  );
+
+  if (requiredIntents.length > 0) {
+    const approvedCount = await db.get<{ c: string | number }>(
+      "SELECT COUNT(*) as c FROM approvals WHERE case_id = ? AND org_id = ? AND status = 'approved'",
+      [caseId, orgId]
+    );
+    if (Number(approvedCount?.c ?? 0) === 0) {
+      blockers.push(
+        `Policy requires at least one human approval for intent (${requiredIntents
+          .map((r) => r.intent.replace(/_/g, " "))
+          .join(", ")}) before closing.`
+      );
+    }
+  }
+
+  if (blockers.length > 0) {
+    return { allowed: false, reason: blockers[0], blockers };
+  }
+  return { allowed: true, blockers: [] };
+}
 
 const ALLOWED_CASE_TRANSITIONS: Record<CaseStatus, ReadonlySet<CaseStatus>> = {
   open: new Set(["open", "in_review", "awaiting_external", "awaiting_approval", "resolved", "closed"]),

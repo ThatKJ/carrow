@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb, withTransaction } from "@/lib/db";
+import { withOrgDb } from "@/lib/runtime-db";
 import { generateId } from "@/lib/crypto-core";
-import { recordAuditEvent } from "@/lib/audit";
+import { recordAuditEventAsync } from "@/lib/audit";
 
 const schema = z.object({
   approvalType: z
@@ -24,72 +24,78 @@ export async function POST(
   const { user } = auth;
   const { id } = await ctx.params;
 
-  const db = getDb();
-  const c = db
-    .prepare("SELECT id, case_number FROM cases WHERE id = ? AND org_id = ?")
-    .get(id, user.orgId) as { id: string; case_number: string } | undefined;
-  if (!c) return NextResponse.json({ error: "Case not found." }, { status: 404 });
-
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input." }, { status: 400 });
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Invalid input." },
+      { status: 400 }
+    );
   }
   const b = parsed.data;
-  if (b.documentId) {
-    const ownedDoc = db
-      .prepare("SELECT id FROM documents WHERE id = ? AND org_id = ?")
-      .get(b.documentId, user.orgId);
-    if (!ownedDoc) {
-      return NextResponse.json(
-        { error: "Referenced document not found in this organisation." },
-        { status: 404 }
-      );
-    }
-  }
-
   const now = new Date().toISOString();
   const aprId = generateId("apr");
 
-  withTransaction(() => {
-    db.prepare(`
-      INSERT INTO approvals (
+  const outcome = await withOrgDb(user.orgId, async (db): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const c = await db.get<{ id: string; case_number: string }>(
+      "SELECT id, case_number FROM cases WHERE id = ? AND org_id = ?",
+      [id, user.orgId]
+    );
+    if (!c) return { status: 404, body: { error: "Case not found." } };
+
+    if (b.documentId) {
+      const ownedDoc = await db.get(
+        "SELECT id FROM documents WHERE id = ? AND org_id = ?",
+        [b.documentId, user.orgId]
+      );
+      if (!ownedDoc) {
+        return {
+          status: 404,
+          body: { error: "Referenced document not found in this organisation." },
+        };
+      }
+    }
+
+    await db.run(
+      `INSERT INTO approvals (
         id, org_id, case_id, document_id, approval_type, title, proposed_payload,
         rationale, evidence_summary, status, requested_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-    `).run(
-      aprId,
-      user.orgId,
-      id,
-      b.documentId ?? null,
-      b.approvalType,
-      b.title,
-      b.proposedPayload,
-      b.rationale ?? "Submitted for mandatory human review before execution.",
-      `Case ${c.case_number}`,
-      `${user.name} (${user.email})`,
-      now
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      [
+        aprId,
+        user.orgId,
+        id,
+        b.documentId ?? null,
+        b.approvalType,
+        b.title,
+        b.proposedPayload,
+        b.rationale ?? "Submitted for mandatory human review before execution.",
+        `Case ${c.case_number}`,
+        `${user.name} (${user.email})`,
+        now,
+      ]
     );
 
-    db.prepare("UPDATE cases SET status = 'awaiting_approval', updated_at = ? WHERE id = ? AND org_id = ?").run(
-      now,
-      id,
-      user.orgId
-    );
-    db.prepare(`
-      INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-      VALUES (?, ?, ?, 'approval_requested', ?, ?, ?, ?, ?)
-    `).run(
-      generateId("evt"),
-      user.orgId,
-      id,
-      `Approval requested: ${b.title}`,
-      b.approvalType,
-      user.id,
-      `${user.name} (${user.email})`,
-      now
+    await db.run(
+      "UPDATE cases SET status = 'awaiting_approval', updated_at = ? WHERE id = ? AND org_id = ?",
+      [now, id, user.orgId]
     );
 
-    recordAuditEvent({
+    await db.run(
+      `INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+       VALUES (?, ?, ?, 'approval_requested', ?, ?, ?, ?, ?)`,
+      [
+        generateId("evt"),
+        user.orgId,
+        id,
+        `Approval requested: ${b.title}`,
+        b.approvalType,
+        user.id,
+        `${user.name} (${user.email})`,
+        now,
+      ]
+    );
+
+    await recordAuditEventAsync(db, {
       orgId: user.orgId,
       actorUserId: user.id,
       actorLabel: `${user.name} (${user.email})`,
@@ -98,7 +104,9 @@ export async function POST(
       entityId: aprId,
       payload: { caseId: id, approvalType: b.approvalType, title: b.title },
     });
+
+    return { status: 201, body: { id: aprId } };
   });
 
-  return NextResponse.json({ id: aprId }, { status: 201 });
+  return NextResponse.json(outcome.body, { status: outcome.status });
 }

@@ -60,7 +60,7 @@
 | Dataset Tier | Sample Count | Status | Notes |
 |---|---:|---|---|
 | **Tier 1: Labelled Synthetic Corpus** (`tests/corpus/`) | 26 | **Measured above** | Pillow-rendered scans, PDFs, rotated/noisy/script/multilingual/adversarial docs. |
-| **Tier 2: Publicly Available Sample Documents** | 0 | **Not yet run** | Add public government/ACORD sample PDFs under `tests/corpus_public/` before commercial GA. |
+| **Tier 2: Publicly Available Sample Documents** (`tests/corpus_public/`) | 1 | **Measured below (separate)** | Public-domain IRS Form W-9 (`irs_form_w9_public.pdf`, 6 pages, 37,692 OCR chars, 8/8 bbox-grounded fields, `en`, 10,475 ms, 0 false security flags; failure case: IRS statutory penalty prose triggered `legal_notice` instead of `government_notice`). |
 | **Tier 3: Redacted Pilot Customer Documents** | 0 | **Not yet run** | Requires signed pilot NDA/DPA with 2–3 Commercial Property Management operators. |
 
 ## 4. Honest Interpretation

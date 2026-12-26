@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb, nextCaseNumber } from "@/lib/db";
+import { withOrgDb, nextCaseNumberAsync } from "@/lib/runtime-db";
 import { generateId } from "@/lib/crypto-core";
-import { recordAuditEvent } from "@/lib/audit";
+import { recordAuditEventAsync } from "@/lib/audit";
 
 export async function GET(req: NextRequest) {
   const auth = await requireSession();
   if ("error" in auth) return auth.error;
   const { user } = auth;
-  const db = getDb();
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
@@ -47,9 +46,9 @@ export async function GET(req: NextRequest) {
     args.push(like, like, like, like);
   }
 
-  const cases = db
-    .prepare(`
-      SELECT c.*,
+  const cases = await withOrgDb(user.orgId, (db) =>
+    db.all(
+      `SELECT c.*,
         u.name as owner_name,
         (SELECT COUNT(*) FROM documents d WHERE d.case_id = c.id AND d.org_id = c.org_id) as document_count,
         (SELECT COUNT(*) FROM approvals a WHERE a.case_id = c.id AND a.org_id = c.org_id AND a.status = 'pending') as pending_approvals,
@@ -60,9 +59,10 @@ export async function GET(req: NextRequest) {
       ORDER BY
         CASE c.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
         c.updated_at DESC
-      LIMIT 200
-    `)
-    .all(...args);
+      LIMIT 200`,
+      args
+    )
+  );
 
   return NextResponse.json({ cases });
 }
@@ -91,56 +91,62 @@ export async function POST(req: NextRequest) {
     );
   }
   const b = parsed.data;
-  const db = getDb();
   const id = generateId("cas");
-  const caseNum = nextCaseNumber(user.orgId);
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO cases (
-      id, org_id, case_number, title, summary, status, priority, department,
-      owner_user_id, sender_name, sender_email, reference_number, deadline_at,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    user.orgId,
-    caseNum,
-    b.title.trim(),
-    b.summary ?? "Manually opened correspondence case.",
-    b.priority,
-    b.department,
-    user.id,
-    b.senderName ?? null,
-    b.senderEmail || null,
-    b.referenceNumber ?? null,
-    b.deadlineAt ? new Date(b.deadlineAt).toISOString() : new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
-    now,
-    now
-  );
+  const caseNum = await withOrgDb(user.orgId, async (db) => {
+    const num = await nextCaseNumberAsync(db, user.orgId);
+    await db.run(
+      `INSERT INTO cases (
+        id, org_id, case_number, title, summary, status, priority, department,
+        owner_user_id, sender_name, sender_email, reference_number, deadline_at,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        user.orgId,
+        num,
+        b.title.trim(),
+        b.summary ?? "Manually opened correspondence case.",
+        b.priority,
+        b.department,
+        user.id,
+        b.senderName ?? null,
+        b.senderEmail || null,
+        b.referenceNumber ?? null,
+        b.deadlineAt
+          ? new Date(b.deadlineAt).toISOString()
+          : new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+        now,
+        now,
+      ]
+    );
 
-  db.prepare(`
-    INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-    VALUES (?, ?, ?, 'case_created', ?, ?, ?, ?, ?)
-  `).run(
-    generateId("evt"),
-    user.orgId,
-    id,
-    `Case ${caseNum} created manually`,
-    `Department: ${b.department} · Priority: ${b.priority}`,
-    user.id,
-    `${user.name} (${user.email})`,
-    now
-  );
+    await db.run(
+      `INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+       VALUES (?, ?, ?, 'case_created', ?, ?, ?, ?, ?)`,
+      [
+        generateId("evt"),
+        user.orgId,
+        id,
+        `Case ${num} created manually`,
+        `Department: ${b.department} · Priority: ${b.priority}`,
+        user.id,
+        `${user.name} (${user.email})`,
+        now,
+      ]
+    );
 
-  recordAuditEvent({
-    orgId: user.orgId,
-    actorUserId: user.id,
-    actorLabel: `${user.name} (${user.email})`,
-    action: "case.created",
-    entityType: "case",
-    entityId: id,
-    payload: { caseNumber: caseNum, title: b.title, department: b.department },
+    await recordAuditEventAsync(db, {
+      orgId: user.orgId,
+      actorUserId: user.id,
+      actorLabel: `${user.name} (${user.email})`,
+      action: "case.created",
+      entityType: "case",
+      entityId: id,
+      payload: { caseNumber: num, title: b.title, department: b.department },
+    });
+    return num;
   });
 
   return NextResponse.json({ id, caseNumber: caseNum }, { status: 201 });

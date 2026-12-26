@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { getDb, withTransaction } from "@/lib/db";
+import { withOrgDb } from "@/lib/runtime-db";
 import { generateId, randomToken, sha256Hex } from "@/lib/crypto-core";
-import { recordAuditEvent } from "@/lib/audit";
+import { recordAuditEventAsync } from "@/lib/audit";
 
 const createSchema = z.object({
   name: z.string().min(2).max(60),
@@ -28,14 +28,14 @@ export async function POST(req: NextRequest) {
     ? new Date(now.getTime() + parsed.data.expiresInDays * 24 * 3600 * 1000).toISOString()
     : null;
 
-  withTransaction(() => {
-    const db = getDb();
-    db.prepare(`
-      INSERT INTO api_keys (id, org_id, name, key_prefix, key_hash, scopes, expires_at, created_by, created_at)
-      VALUES (?, ?, ?, ?, ?, 'ingest', ?, ?, ?)
-    `).run(id, user.orgId, parsed.data.name.trim(), prefix, hash, expiresAt, user.email, now.toISOString());
+  await withOrgDb(user.orgId, async (db) => {
+    await db.run(
+      `INSERT INTO api_keys (id, org_id, name, key_prefix, key_hash, scopes, expires_at, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, 'ingest', ?, ?, ?)`,
+      [id, user.orgId, parsed.data.name.trim(), prefix, hash, expiresAt, user.email, now.toISOString()]
+    );
 
-    recordAuditEvent({
+    await recordAuditEventAsync(db, {
       orgId: user.orgId,
       actorUserId: user.id,
       actorLabel: `${user.name} (${user.email})`,
@@ -59,14 +59,14 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id." }, { status: 400 });
 
-  const revoked = withTransaction(() => {
-    const db = getDb();
-    const res = db
-      .prepare("UPDATE api_keys SET revoked_at = ? WHERE id = ? AND org_id = ? AND revoked_at IS NULL")
-      .run(new Date().toISOString(), id, user.orgId);
-    if (Number(res.changes) !== 1) return false;
+  const revoked = await withOrgDb(user.orgId, async (db) => {
+    const res = await db.run(
+      "UPDATE api_keys SET revoked_at = ? WHERE id = ? AND org_id = ? AND revoked_at IS NULL",
+      [new Date().toISOString(), id, user.orgId]
+    );
+    if (res.changes !== 1) return false;
 
-    recordAuditEvent({
+    await recordAuditEventAsync(db, {
       orgId: user.orgId,
       actorUserId: user.id,
       actorLabel: `${user.name} (${user.email})`,

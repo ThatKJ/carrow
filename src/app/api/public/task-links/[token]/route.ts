@@ -1,38 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, withTransaction } from "@/lib/db";
+import { withOrgDb, withSystemDb } from "@/lib/runtime-db";
 import { sha256Hex, generateId } from "@/lib/crypto-core";
 import { ingestAndProcessDocument } from "@/lib/workflow";
-import { recordAuditEvent } from "@/lib/audit";
+import { recordAuditEventAsync } from "@/lib/audit";
 import { enforceDistributedRateLimit } from "@/lib/distributed-rate-limit";
 import { checkRequestByteLimit, MAX_UPLOAD_BYTES } from "@/lib/storage";
 
-function lookupToken(rawToken: string) {
-  const db = getDb();
+interface TaskLinkLookupRow {
+  id: string;
+  org_id: string;
+  case_id: string;
+  title: string;
+  instructions: string | null;
+  recipient_name: string | null;
+  requested_items_json: string;
+  status: string;
+  expires_at: string;
+  org_name: string;
+  case_number: string;
+  view_count: number;
+}
+
+async function lookupToken(rawToken: string): Promise<TaskLinkLookupRow | undefined> {
   const hash = sha256Hex(rawToken);
-  return db
-    .prepare(`
-      SELECT t.*, o.name as org_name, c.case_number
-      FROM task_links t
-      JOIN organisations o ON o.id = t.org_id
-      JOIN cases c ON c.id = t.case_id
-      WHERE t.token_hash = ?
-    `)
-    .get(hash) as
-    | {
-        id: string;
-        org_id: string;
-        case_id: string;
-        title: string;
-        instructions: string | null;
-        recipient_name: string | null;
-        requested_items_json: string;
-        status: string;
-        expires_at: string;
-        org_name: string;
-        case_number: string;
-        view_count: number;
-      }
-    | undefined;
+  return withSystemDb(async (db) => {
+    if (db.dialect === "postgres") {
+      return db.get<TaskLinkLookupRow>(
+        "SELECT * FROM public_lookup_task_link_by_hash(?)",
+        [hash]
+      );
+    }
+    return db.get<TaskLinkLookupRow>(
+      `SELECT t.*, o.name as org_name, c.case_number
+       FROM task_links t
+       JOIN organisations o ON o.id = t.org_id
+       JOIN cases c ON c.id = t.case_id
+       WHERE t.token_hash = ?`,
+      [hash]
+    );
+  });
 }
 
 export async function GET(
@@ -46,7 +52,7 @@ export async function GET(
   if (!token || token.length < 16) {
     return NextResponse.json({ error: "Invalid TaskLink." }, { status: 404 });
   }
-  const row = lookupToken(token);
+  const row = await lookupToken(token);
   if (!row) {
     return NextResponse.json({ error: "TaskLink not found." }, { status: 404 });
   }
@@ -57,17 +63,22 @@ export async function GET(
     row.status === "expired" ||
     (new Date(row.expires_at).getTime() <= Date.now() && row.status === "active")
   ) {
-    const db = getDb();
-    db.prepare("UPDATE task_links SET status = 'expired' WHERE id = ? AND status = 'active'").run(
-      row.id
+    await withOrgDb(row.org_id, (db) =>
+      db.run("UPDATE task_links SET status = 'expired' WHERE id = ? AND org_id = ? AND status = 'active'", [
+        row.id,
+        row.org_id,
+      ])
     );
     return NextResponse.json({ error: "This TaskLink has expired." }, { status: 410 });
   }
 
-  const db = getDb();
-  db.prepare("UPDATE task_links SET view_count = view_count + 1 WHERE id = ?").run(row.id);
+  await withOrgDb(row.org_id, (db) =>
+    db.run("UPDATE task_links SET view_count = view_count + 1 WHERE id = ? AND org_id = ?", [
+      row.id,
+      row.org_id,
+    ])
+  );
 
-  // Return strictly minimal external-safe scope — ZERO internal notes/fields or raw tokens
   return NextResponse.json(
     {
       organisationName: row.org_name,
@@ -103,7 +114,7 @@ export async function POST(
     return NextResponse.json({ error: "Invalid TaskLink." }, { status: 404 });
   }
 
-  const row = lookupToken(token);
+  const row = await lookupToken(token);
   if (!row) return NextResponse.json({ error: "TaskLink not found." }, { status: 404 });
   if (row.status === "revoked") {
     return NextResponse.json({ error: "This TaskLink has been revoked." }, { status: 410 });
@@ -115,9 +126,12 @@ export async function POST(
     );
   }
   if (row.status === "expired" || new Date(row.expires_at).getTime() <= Date.now()) {
-    getDb()
-      .prepare("UPDATE task_links SET status = 'expired' WHERE id = ? AND status = 'active'")
-      .run(row.id);
+    await withOrgDb(row.org_id, (db) =>
+      db.run("UPDATE task_links SET status = 'expired' WHERE id = ? AND org_id = ? AND status = 'active'", [
+        row.id,
+        row.org_id,
+      ])
+    );
     return NextResponse.json({ error: "This TaskLink has expired." }, { status: 410 });
   }
 
@@ -138,15 +152,12 @@ export async function POST(
     );
   }
 
-  // Atomically claim the TaskLink so concurrent duplicate POSTs cannot both proceed.
-  const claimed = withTransaction(() => {
-    const db = getDb();
-    const res = db
-      .prepare(
-        "UPDATE task_links SET status = 'submitting' WHERE id = ? AND status = 'active' AND expires_at > ?"
-      )
-      .run(row.id, new Date().toISOString());
-    return Number(res.changes) === 1;
+  const claimed = await withOrgDb(row.org_id, async (db) => {
+    const res = await db.run(
+      "UPDATE task_links SET status = 'submitting' WHERE id = ? AND org_id = ? AND status = 'active' AND expires_at > ?",
+      [row.id, row.org_id, new Date().toISOString()]
+    );
+    return res.changes === 1;
   });
 
   if (!claimed) {
@@ -171,46 +182,49 @@ export async function POST(
         existingCaseId: row.case_id,
       });
       if (!out.ok) {
-        getDb()
-          .prepare("UPDATE task_links SET status = 'active' WHERE id = ? AND status = 'submitting'")
-          .run(row.id);
+        await withOrgDb(row.org_id, (db) =>
+          db.run("UPDATE task_links SET status = 'active' WHERE id = ? AND org_id = ? AND status = 'submitting'", [
+            row.id,
+            row.org_id,
+          ])
+        );
         return NextResponse.json({ error: out.error }, { status: 400 });
       }
       uploadedDocId = out.documentId;
     }
 
     const now = new Date().toISOString();
-    withTransaction(() => {
-      const db = getDb();
-      const fin = db
-        .prepare(`
-          UPDATE task_links
-          SET status = 'submitted', submission_note = ?, submitted_document_id = ?, submitted_at = ?
-          WHERE id = ? AND status = 'submitting'
-        `)
-        .run(note || null, uploadedDocId, now, row.id);
-      if (Number(fin.changes) !== 1) {
+    await withOrgDb(row.org_id, async (db) => {
+      const fin = await db.run(
+        `UPDATE task_links
+         SET status = 'submitted', submission_note = ?, submitted_document_id = ?, submitted_at = ?
+         WHERE id = ? AND org_id = ? AND status = 'submitting'`,
+        [note || null, uploadedDocId, now, row.id, row.org_id]
+      );
+      if (fin.changes !== 1) {
         throw new Error("TaskLink finalization conflict");
       }
 
-      db.prepare(
-        "UPDATE cases SET status = 'in_review', updated_at = ? WHERE id = ? AND org_id = ?"
-      ).run(now, row.case_id, row.org_id);
-
-      db.prepare(`
-        INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
-        VALUES (?, ?, ?, 'tasklink_submitted', ?, ?, NULL, ?, ?)
-      `).run(
-        generateId("evt"),
-        row.org_id,
-        row.case_id,
-        `External TaskLink completed: ${row.title}`,
-        note || "Supporting document uploaded via zero-login link.",
-        row.recipient_name || "External Counterparty",
-        now
+      await db.run(
+        "UPDATE cases SET status = 'in_review', updated_at = ? WHERE id = ? AND org_id = ?",
+        [now, row.case_id, row.org_id]
       );
 
-      recordAuditEvent({
+      await db.run(
+        `INSERT INTO case_events (id, org_id, case_id, event_type, title, detail, actor_user_id, actor_label, created_at)
+         VALUES (?, ?, ?, 'tasklink_submitted', ?, ?, NULL, ?, ?)`,
+        [
+          generateId("evt"),
+          row.org_id,
+          row.case_id,
+          `External TaskLink completed: ${row.title}`,
+          note || "Supporting document uploaded via zero-login link.",
+          row.recipient_name || "External Counterparty",
+          now,
+        ]
+      );
+
+      await recordAuditEventAsync(db, {
         orgId: row.org_id,
         actorUserId: null,
         actorLabel: `External TaskLink (${row.recipient_name || "Counterparty"})`,
@@ -226,10 +240,12 @@ export async function POST(
       { headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } }
     );
   } catch (err) {
-    // Release claim only if not already finalized
-    getDb()
-      .prepare("UPDATE task_links SET status = 'active' WHERE id = ? AND status = 'submitting'")
-      .run(row.id);
+    await withOrgDb(row.org_id, (db) =>
+      db.run("UPDATE task_links SET status = 'active' WHERE id = ? AND org_id = ? AND status = 'submitting'", [
+        row.id,
+        row.org_id,
+      ])
+    );
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "TaskLink submission failed." },
       { status: 500 }

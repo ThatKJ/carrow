@@ -1,20 +1,20 @@
-# Carrow — Known Limitations & Remaining Production Gaps
+# Carrow — Known Limitations & Staging Release Gate Status
 
-**Updated:** December 2026 (`feat/enterprise-hardening-v2`)
+**Updated:** December 2026 (`feat/enterprise-hardening-v2`, Phase 3 Cutover)
 
-1. **Full App-Route Cutover to Async PostgreSQL Pool:**
-   - `src/lib/pg-adapter.ts` implements the real `pg.Pool` runtime adapter with transaction-scoped `SET LOCAL app.current_org_id`, and `tests/postgres_rls_live.test.mjs` verified all 14+ tables and `carrow_app` non-superuser RLS isolation live against PostgreSQL 17 (`6/6` passing).
-   - However, existing synchronous Next.js route handlers (`src/app/api/**`) still invoke the synchronous `node:sqlite` helper (`src/lib/db.ts`) for local/demo execution. Migrating each route handler from sync `db.prepare()` to `await withTenantTransaction(user.orgId, ...)` is the final code step before multi-instance cloud production cutover.
+1. **Docker Compose, Live Redis 7 & Live MinIO Container Verification (Blocked Locally):**
+   - `Dockerfile`, `docker-compose.yml`, and `migrations/001..003` are configured for PostgreSQL 17 + Redis 7 + MinIO + Carrow.
+   - Because the local Docker Desktop daemon is stopped (`DOCKER_STOPPED`) and `redis-server` / `minio` are not installed natively on this host, **Docker Compose, live Redis 7, and live MinIO container execution were NOT run locally**.
+   - What *was* verified live: PostgreSQL 17 (`carrow_app` non-superuser role, all 3 migrations, full HTTP app E2E + RLS + distributed PostgreSQL rate limiting), plus `@aws-sdk/client-s3` + SigV4 presigned URLs against a real local HTTP S3-compatible server.
 
-2. **Redis Live Execution:**
-   - The atomic Redis Lua sliding-window limiter (`src/lib/distributed-rate-limit.ts`) is implemented via `ioredis` and wired into `docker-compose.yml`, while the PostgreSQL distributed rate limiter (`rate_limit_hits` + `pg_advisory_xact_lock`) was verified live across 8 concurrent requests against PostgreSQL 17. Live `redis-server` execution was not run locally because `redis-server` and Docker daemon are not running on this host.
+2. **Remaining Direct SQLite Helpers:**
+   - All **24 business API routes** now execute through the async `withOrgDb` / `withSystemDb` facade (`src/lib/runtime-db.ts`) and refuse silent SQLite fallback in `NODE_ENV=production` without `DATABASE_URL`.
+   - Local dev/test SQLite helpers remain only in `src/lib/db.ts`, `src/lib/runtime-db.ts`, `src/app/api/health/route.ts` (dev fallback branch), `src/lib/retention.ts`, and sync unit-test helpers in `audit.ts`, `case-intelligence.ts`, and `state-machine.ts`.
 
-3. **S3 Storage Live Verification Scope:**
-   - `S3ObjectStorageAdapter` (`@aws-sdk/client-s3` + SigV4 presigned URLs) was verified live against a real local HTTP S3-compatible test server (`tests/s3_and_rate_limit.test.mjs`). No paid AWS S3 / Cloudflare R2 bucket was provisioned without approval.
+3. **Evaluation Scope:**
+   - Tier 1 Synthetic (26 docs) and Tier 2 Public-Domain (1 multi-page IRS Form W-9 PDF) are measured separately in `engineering/benchmark_results.md`.
+   - Tier 3 Redacted Customer Pilot scans have **not yet been run**; cursive handwriting still requires an opt-in VLM provider with explicit customer DPA.
 
-4. **OCR & Evaluation Scope:**
-   - Benchmark results in `engineering/benchmark_results.md` are **Tier 1 Synthetic Corpus ONLY (26 Pillow-rendered documents)**. Tier 2 (public sample PDFs) and Tier 3 (redacted pilot customer scans) have **not yet been run**. Cursive handwriting still requires an opt-in VLM provider with customer DPA.
-
-5. **External Connectors & Compliance:**
-   - M365/Gmail OAuth mailbox sync and AppFolio/Yardi/Buildium PMS connectors remain planned (use `POST /api/ingest` and JSON proof exports in the interim).
+4. **External Connectors & Compliance:**
+   - M365/Gmail OAuth mailbox sync and AppFolio/Yardi/Buildium PMS connectors remain planned.
    - Carrow holds **no** formal SOC 2, ISO 27001, HIPAA, or DPDP/GDPR certifications.

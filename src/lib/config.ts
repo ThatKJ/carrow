@@ -31,8 +31,8 @@ export function validateRuntimeConfig(): ConfigValidationReport {
     if (isWeakSessionSecret(process.env.CARROW_SESSION_SECRET)) {
       errors.push("CARROW_SESSION_SECRET is missing or weak (<32 high-entropy chars).");
     }
-    if (!pg) {
-      warnings.push("DATABASE_URL (PostgreSQL) not set; falling back to local SQLite.");
+    if (!pg && process.env.CARROW_ALLOW_SQLITE_IN_PROD !== "1") {
+      errors.push("DATABASE_URL (PostgreSQL) is required in production; SQLite fallback is blocked.");
     }
     if (!s3) {
       warnings.push("CARROW_S3_BUCKET not set; falling back to local filesystem storage.");
