@@ -28,6 +28,20 @@ export async function GET() {
     );
     const pendingApprovals = await countOf("SELECT COUNT(*) as c FROM approvals WHERE org_id = ? AND status = 'pending'", [user.orgId]);
     const activeTaskLinks = await countOf("SELECT COUNT(*) as c FROM task_links WHERE org_id = ? AND status = 'active'", [user.orgId]);
+    const completedTaskLinks = await countOf("SELECT COUNT(*) as c FROM task_links WHERE org_id = ? AND status = 'submitted'", [user.orgId]);
+    const totalCases = openCases + closedCases;
+    const slaComplianceRate =
+      totalCases > 0 ? Number((((totalCases - overdueCases) / totalCases) * 100).toFixed(1)) : 100;
+    const contradictionsDetected = await countOf(
+      db.dialect === "postgres"
+        ? "SELECT COUNT(*) as c FROM cases WHERE org_id = ? AND contradictions_json::text != '[]'"
+        : "SELECT COUNT(*) as c FROM cases WHERE org_id = ? AND contradictions_json != '[]'",
+      [user.orgId]
+    );
+    const byDepartmentBottlenecks = await db.all(
+      "SELECT department as label, COUNT(*) as count FROM cases WHERE org_id = ? AND status NOT IN ('resolved','closed') GROUP BY department ORDER BY count DESC",
+      [user.orgId]
+    );
 
     const sumExpr =
       db.dialect === "postgres"
@@ -99,11 +113,16 @@ export async function GET() {
         overdueCases,
         pendingApprovals,
         activeTaskLinks,
+        completedTaskLinks,
+        slaComplianceRate,
+        contradictionsDetected,
+        estimatedFollowUpsAvoided: Math.round(completedTaskLinks * 2.5 + closedCases * 1.5),
+        estimatedHoursSaved: Number(((totalDocs * 12 + completedTaskLinks * 20) / 60).toFixed(1)),
         quarantinedDocs,
         duplicateDocs,
         avgCompletionHours: avgCompletionHours !== null ? Number(avgCompletionHours.toFixed(1)) : null,
       },
-      breakdowns: { byIntent, byLanguage, byChannel, byCaseStatus },
+      breakdowns: { byIntent, byLanguage, byChannel, byCaseStatus, byDepartmentBottlenecks },
       recentAudit,
       chain,
     };

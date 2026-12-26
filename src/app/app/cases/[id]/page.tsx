@@ -100,6 +100,20 @@ interface CasePayload {
     reason?: string;
     blockers: string[];
   };
+  assistant?: {
+    nextAction: {
+      type: string;
+      headline: string;
+      detail: string;
+    };
+    slaRisk: {
+      status: "completed" | "on_track" | "at_risk" | "overdue";
+      hoursRemaining: number | null;
+      label: string;
+    };
+    blockedReason: string | null;
+    advisoryLabel: string;
+  };
 }
 
 const DEPARTMENTS = [
@@ -171,6 +185,7 @@ export default function CaseDetailPage() {
     observedFields = [],
     contradictions = [],
     closureCheck = { allowed: true, blockers: [] },
+    assistant,
   } = data;
   const missingItems = JSON.parse(c.missing_items_json || "[]") as string[];
   const suggestedSteps = JSON.parse(c.suggested_steps_json || "[]") as string[];
@@ -438,6 +453,61 @@ export default function CaseDetailPage() {
       )}
 
       {/* Main Split */}
+      {assistant && (
+        <div className="p-4 rounded-lg border border-zinc-200 bg-zinc-50/80 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10.5px] font-medium uppercase tracking-wider text-zinc-500">
+                Next Obvious Action
+              </span>
+              <span
+                className={`text-[10.5px] font-mono-data px-1.5 py-0.5 rounded ${
+                  assistant.slaRisk.status === "overdue"
+                    ? "bg-rose-100 text-rose-800"
+                    : assistant.slaRisk.status === "at_risk"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-50 text-emerald-700"
+                }`}
+              >
+                {assistant.slaRisk.label}
+              </span>
+            </div>
+            <div className="text-[14px] font-semibold text-zinc-950">
+              {assistant.nextAction.headline}
+            </div>
+            <div className="text-[12px] text-zinc-600">{assistant.nextAction.detail}</div>
+            <div className="text-[10.5px] text-zinc-400 pt-0.5">{assistant.advisoryLabel}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {assistant.nextAction.type === "decide_approval" && (
+              <Link
+                href="/app/approvals"
+                className="px-3 py-1.5 rounded-md bg-zinc-950 text-white text-[12px] font-medium hover:bg-zinc-800"
+              >
+                Open Approvals →
+              </Link>
+            )}
+            {assistant.nextAction.type === "send_tasklink" && (
+              <button
+                onClick={() => setShowLinkForm(true)}
+                className="px-3 py-1.5 rounded-md bg-violet-700 text-white text-[12px] font-medium hover:bg-violet-800 cursor-pointer"
+              >
+                Create TaskLink
+              </button>
+            )}
+            {(assistant.slaRisk.status === "overdue" || assistant.slaRisk.status === "at_risk") &&
+              c.priority !== "critical" && (
+                <button
+                  onClick={() => patchCase({ priority: "critical" }, "Escalated to Critical priority.")}
+                  className="px-3 py-1.5 rounded-md border border-rose-300 bg-white text-rose-700 text-[12px] font-medium hover:bg-rose-50 cursor-pointer"
+                >
+                  Escalate SLA
+                </button>
+              )}
+          </div>
+        </div>
+      )}
+
       {contradictions.length > 0 && (
         <div
           role="alert"

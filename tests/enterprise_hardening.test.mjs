@@ -339,3 +339,50 @@ test("PostgreSQL migration 001 covers all 14 tables with RLS, WITH CHECK, and no
   assert.ok(sql.includes("NOBYPASSRLS"));
   assert.ok(sql.includes("trg_audit_immutable"));
 });
+
+test("workflow packs and Case Execution Assistant compute deterministic advisory actions", async () => {
+  const { INDUSTRY_WORKFLOW_PACKS, getWorkflowPackById } = await import(
+    "../src/lib/workflow-packs.ts"
+  );
+  const { computeCaseExecutionAdvice } = await import("../src/lib/case-assistant.ts");
+
+  assert.ok(INDUSTRY_WORKFLOW_PACKS.length >= 4);
+  const prop = getWorkflowPackById("commercial_property");
+  assert.ok(prop);
+  assert.equal(prop.rules.length, 10);
+
+  // Contradiction takes highest priority in next-action advice
+  const adviceConflict = computeCaseExecutionAdvice({
+    status: "in_review",
+    deadlineAt: new Date(Date.now() - 3600_000).toISOString(),
+    missingItems: ["Signed COI"],
+    contradictions: [
+      {
+        fieldKey: "amount",
+        fieldLabel: "Amount",
+        values: [],
+        severity: "high",
+        summary: "Conflicting amount: $4,680.50 vs $5,180.50",
+      },
+    ],
+    closureCheck: { allowed: false, reason: "Pending approval", blockers: ["Pending approval"] },
+    activeTaskLinkCount: 0,
+    pendingApprovalCount: 1,
+  });
+  assert.equal(adviceConflict.nextAction.type, "resolve_contradiction");
+  assert.equal(adviceConflict.slaRisk.status, "overdue");
+  assert.ok(adviceConflict.advisoryLabel.includes("Advisory"));
+
+  // Missing items with zero pending approvals recommends TaskLink
+  const adviceTaskLink = computeCaseExecutionAdvice({
+    status: "open",
+    deadlineAt: new Date(Date.now() + 72 * 3600_000).toISOString(),
+    missingItems: ["Updated ACORD 25 COI"],
+    contradictions: [],
+    closureCheck: { allowed: true, blockers: [] },
+    activeTaskLinkCount: 0,
+    pendingApprovalCount: 0,
+  });
+  assert.equal(adviceTaskLink.nextAction.type, "send_tasklink");
+  assert.equal(adviceTaskLink.slaRisk.status, "on_track");
+});

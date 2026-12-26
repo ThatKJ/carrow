@@ -6,6 +6,7 @@ import { generateId } from "@/lib/crypto-core";
 import { recordAuditEventAsync } from "@/lib/audit";
 import { isCaseTransitionAllowed, validateCaseClosureAsync } from "@/lib/state-machine";
 import { detectCaseContradictionsAsync } from "@/lib/case-intelligence";
+import { computeCaseExecutionAdvice } from "@/lib/case-assistant";
 import type { CaseStatus } from "@/lib/types";
 
 export async function GET(
@@ -69,6 +70,15 @@ export async function GET(
 
     const contradictions = await detectCaseContradictionsAsync(db, user.orgId, id);
     const closureCheck = await validateCaseClosureAsync(db, user.orgId, id);
+    const assistant = computeCaseExecutionAdvice({
+      status: String(row.status),
+      deadlineAt: row.deadline_at ? String(row.deadline_at) : null,
+      missingItems: JSON.parse(String(row.missing_items_json || "[]")),
+      contradictions,
+      closureCheck,
+      activeTaskLinkCount: taskLinks.filter((t) => String((t as Record<string, unknown>).status) === "active").length,
+      pendingApprovalCount: approvals.filter((a) => String((a as Record<string, unknown>).status) === "pending").length,
+    });
 
     return {
       caseItem: row,
@@ -81,6 +91,7 @@ export async function GET(
       observedFields,
       contradictions,
       closureCheck,
+      assistant,
     };
   });
 

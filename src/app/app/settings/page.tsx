@@ -150,6 +150,22 @@ export default function SettingsPage() {
     }
   }
 
+  async function applyWorkflowPack(packId: string) {
+    setErr(null);
+    setMsg(null);
+    const res = await fetch("/api/settings/packs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ packId }),
+    });
+    const json = await res.json();
+    if (!res.ok) setErr(json.error || "Could not apply workflow pack.");
+    else {
+      setMsg(`Applied workflow pack: ${json.packName}. Routing rules updated.`);
+      await load();
+    }
+  }
+
   if (!data) {
     return <div className="py-20 text-center text-[13px] text-zinc-500">Loading settings…</div>;
   }
@@ -394,6 +410,38 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      <div className="p-5 rounded-lg border border-zinc-200 bg-white space-y-3">
+        <div>
+          <div className="text-[14px] font-semibold text-zinc-950">
+            Industry Workflow Packs (Universal Core)
+          </div>
+          <p className="text-[12px] text-zinc-500 mt-0.5">
+            Apply pre-configured department routing, SLA timers, and approval policies for your vertical in one click.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
+          {[
+            ["commercial_property", "Commercial Property Mgmt", "COIs, municipal citations, lease addenda, AP"],
+            ["insurance_tpa", "Insurance MGAs & TPAs", "FNOL claims, endorsements, subrogation"],
+            ["legal_operations", "Legal & Compliance Ops", "Statutory notices, redlines, regulatory"],
+            ["procurement_ap", "Procurement & AP", "Invoices, W-9 updates, POD exceptions"],
+          ].map(([id, title, desc]) => (
+            <div key={id} className="p-3 rounded-md border border-zinc-200 bg-zinc-50/50 flex flex-col justify-between gap-2">
+              <div>
+                <div className="font-semibold text-zinc-900">{title}</div>
+                <div className="text-[11px] text-zinc-500 mt-0.5">{desc}</div>
+              </div>
+              <button
+                onClick={() => applyWorkflowPack(id)}
+                className="w-full py-1.5 rounded bg-zinc-950 text-white text-[11.5px] font-medium hover:bg-zinc-800 cursor-pointer"
+              >
+                Apply pack
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="rounded-lg border border-zinc-200 overflow-x-auto bg-white">
         <div className="px-4 py-3 border-b border-zinc-200 text-[14px] font-semibold text-zinc-950">
