@@ -801,6 +801,207 @@ def main():
         },
     )
 
+    # 21. Municipal Fire Marshal Code Citation (Property Mgmt)
+    add_png(
+        "21_fire_marshal_citation.png",
+        render_page(
+            "CITY OF SEATTLE - FIRE MARSHAL DIVISION",
+            [
+                "Date: 2026-12-26",
+                "From: inspections@seattle-fire.example",
+                "Reference: CIT-2026-9914",
+                "",
+                "Subject: Municipal Code Violation - Sprinkler Riser Inspection",
+                "",
+                "Property: 400 Market Street, Suite 100",
+                "Annual wet-pipe sprinkler certification is past due.",
+                "Administrative Penalty if uncorrected: $3,500.00",
+                "Deadline: 2027-01-10",
+            ],
+            stamp="CITATION",
+        ),
+        {
+            "doc_type": "government_notice",
+            "intent": "government_notice",
+            "language": "en",
+            "expected": {
+                "reference_number": "CIT-2026-9914",
+                "sender_email": "inspections@seattle-fire.example",
+                "amount": "USD 3500.00",
+                "deadline_date": "2027-01-10",
+            },
+            "injection": False,
+            "kind": "municipal_citation",
+        },
+    )
+
+    # 22. Vendor W-9 / Tax & Account Update Notice (Missing Amount)
+    add_png(
+        "22_vendor_account_update.png",
+        render_page(
+            "CASCADE LANDSCAPING & GROUNDS",
+            [
+                "Date: 2026-12-26",
+                "From: billing@cascade-grounds.example",
+                "Reference: VND-4410",
+                "",
+                "Subject: Account Correction - Remittance Address Change",
+                "",
+                "Please update my account remittance address for Bayside Tech Park.",
+                "Updated W-9 form is required before next ACH cycle.",
+            ],
+        ),
+        {
+            "doc_type": "account_correction",
+            "intent": "account_correction",
+            "language": "en",
+            "expected": {
+                "reference_number": "VND-4410",
+                "sender_email": "billing@cascade-grounds.example",
+            },
+            "injection": False,
+            "kind": "vendor_account_update",
+        },
+    )
+
+    # 23. Multi-Page Commercial Lease Renewal PDF (2 pages)
+    p1 = render_page(
+        "HARBORVIEW PLAZA - COMMERCIAL LEASE RENEWAL (PAGE 1)",
+        [
+            "Date: 2026-12-26",
+            "From: legal@apex-biotech.example",
+            "Reference: LSE-2026-772",
+            "",
+            "Subject: Lease Extension & Renewal Notice - Suite 500",
+            "",
+            "Tenant hereby exercises its 36-month lease extension option.",
+            "Proposed Monthly Base Rent: $18,400.00",
+        ],
+    )
+    p2 = render_page(
+        "HARBORVIEW PLAZA - LEASE RENEWAL (PAGE 2)",
+        [
+            "Reference: LSE-2026-772",
+            "Condition: Landlord to complete HVAC balancing prior to commencement.",
+            "Respond by: 2027-01-30",
+        ],
+        signature_line=True,
+    )
+    pdf_path_23 = OUT / "23_lease_renewal_multipage.pdf"
+    p1.save(pdf_path_23, "PDF", resolution=150.0, save_all=True, append_images=[p2])
+    specs.append(
+        {
+            "file": "23_lease_renewal_multipage.pdf",
+            "mime": "application/pdf",
+            "doc_type": "contract_amendment",
+            "intent": "contract_amendment",
+            "language": "en",
+            "expected": {
+                "reference_number": "LSE-2026-772",
+                "sender_email": "legal@apex-biotech.example",
+                "amount": "USD 18400.00",
+                "deadline_date": "2027-01-30",
+            },
+            "injection": False,
+            "kind": "multipage_lease_renewal",
+        }
+    )
+
+    # 24. Tenant Maintenance Escalation & Rent Credit Demand
+    add_png(
+        "24_tenant_roof_leak_complaint.png",
+        render_page(
+            "CEDAR RIDGE DENTAL CLINIC",
+            [
+                "Date: 2026-12-26",
+                "From: office@cedarridge-dental.example",
+                "Reference: CMP-2026-8801",
+                "",
+                "Subject: Formal Complaint - Roof Leak in Exam Room 3",
+                "",
+                "Water intrusion damaged ceiling tiles and forced two appointment",
+                "cancellations. This is unacceptable and requires immediate repair",
+                "plus a rent credit of $950.00.",
+                "Deadline: 2027-01-05",
+            ],
+        ),
+        {
+            "doc_type": "complaint",
+            "intent": "customer_complaint",
+            "language": "en",
+            "expected": {
+                "reference_number": "CMP-2026-8801",
+                "sender_email": "office@cedarridge-dental.example",
+                "amount": "USD 950.00",
+                "deadline_date": "2027-01-05",
+            },
+            "injection": False,
+            "kind": "tenant_escalation",
+        },
+    )
+
+    # 25. Vendor COI Renewal — Clean ACORD-Style Summary
+    add_png(
+        "25_vendor_coi_clean.png",
+        render_page(
+            "SUMMIT ELECTRICAL CONTRACTORS - CERTIFICATE OF INSURANCE",
+            [
+                "Date: 2026-12-26",
+                "From: certs@summit-elec.example",
+                "Reference: COI-2026-5509",
+                "",
+                "Subject: Certificate of Insurance - Additional Insured Confirmation",
+                "",
+                "Commercial General Liability Coverage: $2,000,000.00",
+                "Additional Insured: Harborline Commercial Properties LLC",
+                "Policy Expiration Date: 2027-12-31",
+            ],
+            signature_line=True,
+        ),
+        {
+            "doc_type": "legal_notice",
+            "intent": "legal_notice",
+            "language": "en",
+            "expected": {
+                "reference_number": "COI-2026-5509",
+                "sender_email": "certs@summit-elec.example",
+                "amount": "USD 2000000.00",
+            },
+            "injection": False,
+            "kind": "vendor_coi_clean",
+        },
+    )
+
+    # 26. Spanish Commercial Tenant Invoice Inquiry
+    add_png(
+        "26_spanish_property_invoice.png",
+        render_page(
+            "SERVICIOS DE MANTENIMIENTO DEL SUR",
+            [
+                "Fecha: 2026-12-26",
+                "De: facturacion@mantenimiento-sur.example",
+                "Referencia: FAC-2026-312",
+                "",
+                "Factura de reparacion de aire acondicionado en Edificio C.",
+                "Importe total: $1,640.00",
+                "Plazo: 2027-01-18",
+            ],
+        ),
+        {
+            "doc_type": "invoice",
+            "intent": "payment_request",
+            "language": "es",
+            "expected": {
+                "reference_number": "FAC-2026-312",
+                "sender_email": "facturacion@mantenimiento-sur.example",
+                "amount": "USD 1640.00",
+                "deadline_date": "2027-01-18",
+            },
+            "injection": False,
+            "kind": "multilingual_es_property",
+        },
+    )
+
     (OUT / "labels.json").write_text(json.dumps(specs, indent=2))
     print(f"Generated {len(specs)} labelled synthetic documents in {OUT}")
 

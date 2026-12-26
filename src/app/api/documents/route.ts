@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ingestAndProcessDocument } from "@/lib/workflow";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceDistributedRateLimit } from "@/lib/distributed-rate-limit";
 import {
   checkRequestByteLimit,
   MAX_BATCH_UPLOAD_BYTES,
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   if ("error" in auth) return auth.error;
   const { user } = auth;
 
-  const limited = enforceRateLimit(req, "documents:upload", 30, 60_000, user.orgId);
+  const limited = await enforceDistributedRateLimit(req, "documents:upload", 30, 60_000, user.orgId);
   if (limited) return limited;
 
   const sizeCheck = checkRequestByteLimit(

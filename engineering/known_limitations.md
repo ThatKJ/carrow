@@ -2,26 +2,19 @@
 
 **Updated:** December 2026 (`feat/enterprise-hardening-v2`)
 
-Carrow is a working, security-hardened early-stage product. The following limitations are explicitly documented so prospective pilot customers and engineers have an accurate picture:
+1. **Full App-Route Cutover to Async PostgreSQL Pool:**
+   - `src/lib/pg-adapter.ts` implements the real `pg.Pool` runtime adapter with transaction-scoped `SET LOCAL app.current_org_id`, and `tests/postgres_rls_live.test.mjs` verified all 14+ tables and `carrow_app` non-superuser RLS isolation live against PostgreSQL 17 (`6/6` passing).
+   - However, existing synchronous Next.js route handlers (`src/app/api/**`) still invoke the synchronous `node:sqlite` helper (`src/lib/db.ts`) for local/demo execution. Migrating each route handler from sync `db.prepare()` to `await withTenantTransaction(user.orgId, ...)` is the final code step before multi-instance cloud production cutover.
 
-1. **Runtime Database Adapter (SQLite in Local Dev vs. PostgreSQL in Production):**
-   - `migrations/001_postgres_rls.sql` defines the complete 14-table production PostgreSQL schema with `FORCE ROW LEVEL SECURITY` and a non-superuser `carrow_app` role.
-   - However, the current application runtime (`src/lib/db.ts`) executes against `node:sqlite` (`DatabaseSync`). Before deploying to multi-instance cloud production, `src/lib/db.ts` must be swapped to a `pg` connection pool setting `SET LOCAL app.current_org_id` per transaction.
-   - Live PostgreSQL RLS execution could not be run in this local environment because the Docker daemon is not running (`psql` client is installed, no local Postgres server active).
+2. **Redis Live Execution:**
+   - The atomic Redis Lua sliding-window limiter (`src/lib/distributed-rate-limit.ts`) is implemented via `ioredis` and wired into `docker-compose.yml`, while the PostgreSQL distributed rate limiter (`rate_limit_hits` + `pg_advisory_xact_lock`) was verified live across 8 concurrent requests against PostgreSQL 17. Live `redis-server` execution was not run locally because `redis-server` and Docker daemon are not running on this host.
 
-2. **Single-Instance In-Memory Rate Limiter:**
-   - `src/lib/rate-limit.ts` enforces sliding-window limits on auth, uploads, ingest, and public TaskLinks in process memory. Multi-replica deployments must back this with Redis.
+3. **S3 Storage Live Verification Scope:**
+   - `S3ObjectStorageAdapter` (`@aws-sdk/client-s3` + SigV4 presigned URLs) was verified live against a real local HTTP S3-compatible test server (`tests/s3_and_rate_limit.test.mjs`). No paid AWS S3 / Cloudflare R2 bucket was provisioned without approval.
 
-3. **OCR & Cursive Handwriting Accuracy (Local Tesseract Baseline):**
-   - Local Tesseract (`carrow_hybrid` mode) runs with zero cloud egress and sub-200ms average latency on clean/rotated/noisy printed correspondence, achieving **95% docType/intent accuracy, 95.38% field precision, 92.54% field recall, and 100% prompt-injection recall** on the 20-document synthetic corpus (`engineering/benchmark_results.md`).
-   - Freeform cursive handwriting and complex multi-column tables still require an opt-in VLM / Document AI provider (`src/lib/providers/index.ts` interface is ready; no live cloud API credentials are bundled).
+4. **OCR & Evaluation Scope:**
+   - Benchmark results in `engineering/benchmark_results.md` are **Tier 1 Synthetic Corpus ONLY (26 Pillow-rendered documents)**. Tier 2 (public sample PDFs) and Tier 3 (redacted pilot customer scans) have **not yet been run**. Cursive handwriting still requires an opt-in VLM provider with customer DPA.
 
-4. **External Integrations (Honest Status):**
-   - **Live today:** REST Ingest API (`POST /api/ingest`), Zero-Login External TaskLinks (`/t/[token]`), JSON Case Proof Export, CSV/JSON Audit Export.
-   - **Interface-ready / Planned (not yet wired to live external accounts):** Signed outbound webhooks, Microsoft 365 / Gmail OAuth mailbox sync, AppFolio/Yardi/Buildium PMS connectors, S3/R2 object storage adapter, automated retention-purge cron.
-
-5. **Compliance Certifications:**
-   - Carrow does **not** hold SOC 2, ISO 27001, HIPAA BAA, or formal DPDP/GDPR certifications. Do not represent technical readiness as certification.
-
-6. **Real-World Validation:**
-   - All benchmark metrics are from a **labelled 20-document synthetic corpus** (`tests/corpus/`). Real customer pilot scans will exhibit higher variance and must be evaluated during a controlled pilot.
+5. **External Connectors & Compliance:**
+   - M365/Gmail OAuth mailbox sync and AppFolio/Yardi/Buildium PMS connectors remain planned (use `POST /api/ingest` and JSON proof exports in the interim).
+   - Carrow holds **no** formal SOC 2, ISO 27001, HIPAA, or DPDP/GDPR certifications.

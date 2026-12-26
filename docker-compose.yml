@@ -1,0 +1,93 @@
+# =============================================================================
+# Carrow Local Production-Like Stack (PostgreSQL 17 + Redis 7 + MinIO S3 + App)
+# Usage:
+#   docker compose up --build
+# Note: Uses local containers only — zero paid cloud accounts required.
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: carrow
+      POSTGRES_USER: carrow_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-change_me_local_admin_pw}
+    ports:
+      - "5432:5432"
+    volumes:
+      - carrow_pg_data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U carrow_admin -d carrow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - carrow_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${CARROW_S3_ACCESS_KEY_ID:-carrow_minio_access}
+      MINIO_ROOT_PASSWORD: ${CARROW_S3_SECRET_ACCESS_KEY:-carrow_minio_secret_pw}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - carrow_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  carrow:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      CARROW_APP_URL: ${CARROW_APP_URL:-http://localhost:3000}
+      # REQUIRED: 32+ high-entropy chars (generate with: openssl rand -hex 32)
+      CARROW_SESSION_SECRET: ${CARROW_SESSION_SECRET:?Set a strong 32+ char CARROW_SESSION_SECRET}
+      DATABASE_URL: postgres://carrow_app:${CARROW_APP_DB_PASSWORD:-change_me_app_pw}@postgres:5432/carrow
+      CARROW_REDIS_URL: redis://redis:6379
+      CARROW_S3_BUCKET: ${CARROW_S3_BUCKET:-carrow-private}
+      CARROW_S3_REGION: us-east-1
+      CARROW_S3_ENDPOINT: http://minio:9000
+      CARROW_S3_FORCE_PATH_STYLE: "true"
+      CARROW_S3_ACCESS_KEY_ID: ${CARROW_S3_ACCESS_KEY_ID:-carrow_minio_access}
+      CARROW_S3_SECRET_ACCESS_KEY: ${CARROW_S3_SECRET_ACCESS_KEY:-carrow_minio_secret_pw}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  carrow_pg_data:
+  carrow_redis_data:
+  carrow_minio_data:

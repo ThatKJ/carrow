@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApiKey } from "@/lib/auth";
 import { ingestAndProcessDocument } from "@/lib/workflow";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceDistributedRateLimit } from "@/lib/distributed-rate-limit";
 import { checkRequestByteLimit, MAX_UPLOAD_BYTES } from "@/lib/storage";
 
 export async function POST(req: NextRequest) {
-  const preLimit = enforceRateLimit(req, "ingest:ip", 60, 60_000);
+  const preLimit = await enforceDistributedRateLimit(req, "ingest:ip", 60, 60_000);
   if (preLimit) return preLimit;
 
   const key = authenticateApiKey(req.headers.get("authorization"));
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const keyLimit = enforceRateLimit(req, "ingest:key", 60, 60_000, key.keyId);
+  const keyLimit = await enforceDistributedRateLimit(req, "ingest:key", 60, 60_000, key.keyId);
   if (keyLimit) return keyLimit;
 
   const sizeCheck = checkRequestByteLimit(

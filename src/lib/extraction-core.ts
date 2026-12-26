@@ -175,9 +175,13 @@ export function classifyDocument(text: string): {
   let intent = "general_correspondence";
   let urgency: Priority = "normal";
 
-  if (/\b(legal notice|cease and desist|subpoena|attorney|counsel|statutory|lawsuit|demand letter|mahnung|mise en demeure)\b/.test(lower)) {
+  if (/\b(legal notice|cease and desist|subpoena|attorney|counsel|statutory|lawsuit|demand letter|mahnung|mise en demeure|certificate of insurance|expired certificate|additional insured|formal notice)\b/.test(lower)) {
     documentType = "legal_notice";
     intent = "legal_notice";
+    urgency = "critical";
+  } else if (/\b(department of|internal revenue|epa|municipality|municipal|compliance notice|citation|code violation|fire marshal|tax notice|gov)\b/.test(lower)) {
+    documentType = "government_notice";
+    intent = "government_notice";
     urgency = "critical";
   } else if (/\b(contract amendment|amendment|addendum|contract modification|effective date|renewal|lease extension)\b/.test(lower)) {
     documentType = "contract_amendment";
@@ -203,10 +207,6 @@ export function classifyDocument(text: string): {
   } else if (/\b(application|applicant|request for|enrollment|position|handwritten)\b/.test(lower)) {
     documentType = "application";
     intent = "application";
-  } else if (/\b(department of|internal revenue|epa|municipality|compliance notice|citation|tax notice|gov)\b/.test(lower)) {
-    documentType = "government_notice";
-    intent = "government_notice";
-    urgency = "critical";
   }
 
   if (/\b(urgent|immediate|final notice|overdue|past due|24 hours|48 hours|frist|sofort|urgente)\b/.test(lower)) {

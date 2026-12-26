@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import { attachSessionCookie } from "@/lib/auth";
 import { verifyPassword } from "@/lib/crypto-core";
 import { recordAuditEvent } from "@/lib/audit";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceDistributedRateLimit } from "@/lib/distributed-rate-limit";
 
 const schema = z.object({
   email: z.string().email(),
@@ -12,7 +12,7 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const limited = enforceRateLimit(req, "auth:login", 15, 5 * 60_000);
+  const limited = await enforceDistributedRateLimit(req, "auth:login", 15, 5 * 60_000);
   if (limited) return limited;
 
   try {

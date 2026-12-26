@@ -3,7 +3,7 @@ import { getDb, withTransaction } from "@/lib/db";
 import { sha256Hex, generateId } from "@/lib/crypto-core";
 import { ingestAndProcessDocument } from "@/lib/workflow";
 import { recordAuditEvent } from "@/lib/audit";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceDistributedRateLimit } from "@/lib/distributed-rate-limit";
 import { checkRequestByteLimit, MAX_UPLOAD_BYTES } from "@/lib/storage";
 
 function lookupToken(rawToken: string) {
@@ -39,7 +39,7 @@ export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ token: string }> }
 ) {
-  const limited = enforceRateLimit(req, "tasklink:get", 60, 60_000);
+  const limited = await enforceDistributedRateLimit(req, "tasklink:get", 60, 60_000);
   if (limited) return limited;
 
   const { token } = await ctx.params;
@@ -87,7 +87,7 @@ export async function POST(
   req: NextRequest,
   ctx: { params: Promise<{ token: string }> }
 ) {
-  const limited = enforceRateLimit(req, "tasklink:post", 15, 60_000);
+  const limited = await enforceDistributedRateLimit(req, "tasklink:post", 15, 60_000);
   if (limited) return limited;
 
   const sizeCheck = checkRequestByteLimit(

@@ -148,7 +148,15 @@ ${hybrid.rows
   )
   .join("\n")}
 
-## 3. Honest Interpretation
+## 3. Dataset Separation Policy (Never Combined)
+
+| Dataset Tier | Sample Count | Status | Notes |
+|---|---:|---|---|
+| **Tier 1: Labelled Synthetic Corpus** (\`tests/corpus/\`) | ${hybrid.count} | **Measured above** | Pillow-rendered scans, PDFs, rotated/noisy/script/multilingual/adversarial docs. |
+| **Tier 2: Publicly Available Sample Documents** | 0 | **Not yet run** | Add public government/ACORD sample PDFs under \`tests/corpus_public/\` before commercial GA. |
+| **Tier 3: Redacted Pilot Customer Documents** | 0 | **Not yet run** | Requires signed pilot NDA/DPA with 2–3 Commercial Property Management operators. |
+
+## 4. Honest Interpretation
 - Both engines share the same underlying local \`tesseract\` binary, so OCR quality on **rotated/noisy/script** scans reflects real local Tesseract strengths and limits.
 - **\`carrow_hybrid\`'s concrete advantage** is **pixel-level bounding-box evidence grounding**, **adaptive PSM fallback**, **calibrated confidence scoring**, **contradictory-amount flagging**, and **security quarantine** — turning raw OCR text into auditable, human-verifiable case fields.
 - **Next benchmark before paid pilots:** Re-run this exact harness on 50–100 *real, redacted customer scans* comparing \`carrow_hybrid\` against Azure AI Document Intelligence \`Read\` or a ZDR vision-language model.

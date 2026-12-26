@@ -2,15 +2,23 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { checkLocalOcrTools } from "@/lib/pipeline";
 import { getExternalAdapterStatuses } from "@/lib/cloud-adapter";
+import { validateRuntimeConfig } from "@/lib/config";
+import { checkPostgresHealth, isPostgresConfigured } from "@/lib/pg-adapter";
 
 export async function GET() {
   try {
-    const db = getDb();
-    db.prepare("SELECT 1 as ok").get();
+    const config = validateRuntimeConfig();
+    const pgHealth = isPostgresConfigured() ? await checkPostgresHealth() : null;
+    if (!pgHealth) {
+      const db = getDb();
+      db.prepare("SELECT 1 as ok").get();
+    }
     const tools = await checkLocalOcrTools();
     return NextResponse.json({
-      status: "ok",
-      database: "sqlite_ready",
+      status: pgHealth && !pgHealth.ok ? "degraded" : "ok",
+      backends: config.backends,
+      postgres: pgHealth,
+      configWarnings: config.warnings,
       ocrTools: tools,
       adapters: getExternalAdapterStatuses().map((a) => ({
         id: a.id,
