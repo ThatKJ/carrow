@@ -2,8 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Search, AlertCircle } from "lucide-react";
-import { StatusBadge, formatShortDate } from "@/components/status-badge";
+import { useSearchParams } from "next/navigation";
+import { Plus, Search } from "lucide-react";
+import { StatusBadge, PriorityLabel, dueLabel, formatShortDate } from "@/components/status-badge";
+import { PageHeader, PageSkeleton, EmptyState } from "@/components/ui";
 
 interface CaseRow {
   id: string;
@@ -36,7 +38,8 @@ const DEPARTMENTS = [
 export default function CasesPage() {
   const [cases, setCases] = useState<CaseRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState("all");
+  // Honours links such as Today's "Waiting on senders" (?status=awaiting_external)
+  const [statusFilter, setStatusFilter] = useState(useSearchParams().get("status") ?? "all");
   const [deptFilter, setDeptFilter] = useState("all");
   const [query, setQuery] = useState("");
 
@@ -89,106 +92,117 @@ export default function CasesPage() {
     }
   }
 
-  const now = Date.now();
+  function activity(c: CaseRow) {
+    const parts = [`${c.document_count} ${c.document_count === 1 ? "document" : "documents"}`];
+    if (c.active_task_links > 0)
+      parts.push(`${c.active_task_links} ${c.active_task_links === 1 ? "link" : "links"} out`);
+    if (c.pending_approvals > 0)
+      parts.push(`${c.pending_approvals} ${c.pending_approvals === 1 ? "approval" : "approvals"}`);
+    return parts.join(", ");
+  }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-zinc-950">
-            Cases
-          </h1>
-          <p className="text-[13px] text-zinc-500 mt-0.5">
-            Track linked correspondence, department ownership, SLAs, TaskLinks, and closure receipts.
-          </p>
-        </div>
-        <button
-          onClick={() => setShowCreate((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-zinc-950 text-white text-[13px] font-medium hover:bg-zinc-800 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> New case
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Cases"
+        description="Track linked correspondence, department ownership, SLAs, TaskLinks, and closure receipts."
+        actions={
+          <button
+            onClick={() => setShowCreate((v) => !v)}
+            aria-expanded={showCreate}
+            className="btn btn-primary"
+          >
+            <Plus
+              className={`w-4 h-4 transition-transform duration-300 ease-spring ${showCreate ? "rotate-45" : ""}`}
+            />{" "}
+            New case
+          </button>
+        }
+      />
 
       {showCreate && (
-        <form
-          onSubmit={createCase}
-          className="p-4 rounded-lg border border-zinc-200 bg-zinc-50 grid md:grid-cols-12 gap-3"
-        >
-          <input
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Case title (e.g., Lease Amendment — Unit 402)"
-            className="md:col-span-5 px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[13px]"
-          />
-          <input
-            value={sender}
-            onChange={(e) => setSender(e.target.value)}
-            placeholder="Sender"
-            className="md:col-span-2 px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[13px]"
-          />
-          <input
-            value={refNum}
-            onChange={(e) => setRefNum(e.target.value)}
-            placeholder="Ref #"
-            className="md:col-span-2 px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[13px] font-mono-data"
-          />
-          <select
-            value={dept}
-            onChange={(e) => setDept(e.target.value)}
-            className="md:col-span-2 px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
-          >
-            {DEPARTMENTS.filter((d) => d !== "all").map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
-          <select
-            value={priority}
-            onChange={(e) =>
-              setPriority(e.target.value as "low" | "normal" | "high" | "critical")
-            }
-            className="md:col-span-1 px-2 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
-          >
-            <option value="low">Low</option>
-            <option value="normal">Normal</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
-          <div className="md:col-span-12 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowCreate(false)}
-              className="px-3 py-1.5 text-[12.5px] text-zinc-600 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={creating}
-              className="px-3.5 py-1.5 rounded-md bg-zinc-950 text-white text-[12.5px] font-medium cursor-pointer"
-            >
-              {creating ? "Creating…" : "Create case"}
-            </button>
+        <form onSubmit={createCase} className="panel p-5 animate-subtle">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-12 gap-4">
+            <div className="sm:col-span-2 lg:col-span-5">
+              <label htmlFor="nc-title" className="field-label">Title</label>
+              <input
+                id="nc-title"
+                required
+                autoFocus
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Lease Amendment — Unit 402"
+                className="field w-full"
+              />
+            </div>
+            <div className="lg:col-span-4">
+              <label htmlFor="nc-sender" className="field-label">Sender</label>
+              <input
+                id="nc-sender"
+                value={sender}
+                onChange={(e) => setSender(e.target.value)}
+                className="field w-full"
+              />
+            </div>
+            <div className="lg:col-span-3">
+              <label htmlFor="nc-ref" className="field-label">Reference number</label>
+              <input
+                id="nc-ref"
+                value={refNum}
+                onChange={(e) => setRefNum(e.target.value)}
+                className="field w-full font-mono-data"
+              />
+            </div>
+            <div className="lg:col-span-3">
+              <label htmlFor="nc-dept" className="field-label">Department</label>
+              <select id="nc-dept" value={dept} onChange={(e) => setDept(e.target.value)} className="field w-full">
+                {DEPARTMENTS.filter((d) => d !== "all").map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+            <div className="lg:col-span-3">
+              <label htmlFor="nc-priority" className="field-label">Priority</label>
+              <select
+                id="nc-priority"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as "low" | "normal" | "high" | "critical")}
+                className="field w-full"
+              >
+                <option value="low">Low</option>
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-6 flex items-end justify-end gap-2">
+              <button type="button" onClick={() => setShowCreate(false)} className="btn btn-ghost">
+                Cancel
+              </button>
+              <button type="submit" disabled={creating} className="btn btn-primary">
+                {creating ? "Creating…" : "Create case"}
+              </button>
+            </div>
           </div>
         </form>
       )}
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[220px] max-w-[340px]">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5">
+        <div className="relative col-span-2 sm:w-[320px]">
+          <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.7} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search case #, title, sender, ref…"
-            className="w-full pl-8 pr-3 py-1.5 rounded-md border border-zinc-200 text-[13px]"
+            aria-label="Search cases"
+            placeholder="Search case #, title, sender, ref"
+            className="field w-full pl-9"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
+          aria-label="Filter by status"
+          className="field"
         >
           <option value="all">All statuses</option>
           <option value="open">Open</option>
@@ -201,7 +215,8 @@ export default function CasesPage() {
         <select
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px]"
+          aria-label="Filter by department"
+          className="field"
         >
           {DEPARTMENTS.map((d) => (
             <option key={d} value={d}>
@@ -211,102 +226,106 @@ export default function CasesPage() {
         </select>
       </div>
 
-      {/* Table */}
-      <div className="rounded-lg border border-zinc-200 overflow-x-auto">
-        <table className="w-full text-left text-[13px]">
-          <thead className="bg-zinc-50 border-b border-zinc-200 text-[11.5px] uppercase tracking-wider text-zinc-500">
-            <tr>
-              <th className="py-2.5 px-4 font-medium">Case</th>
-              <th className="py-2.5 px-3 font-medium">Status</th>
-              <th className="py-2.5 px-3 font-medium">Priority</th>
-              <th className="py-2.5 px-3 font-medium">Dept / Owner</th>
-              <th className="py-2.5 px-3 font-medium">Activity</th>
-              <th className="py-2.5 px-4 font-medium text-right">SLA Deadline</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-200">
-            {loading ? (
-              <tr>
-                <td colSpan={6} className="py-10 text-center text-zinc-500">
-                  Loading cases…
-                </td>
-              </tr>
-            ) : cases.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="py-10 text-center text-zinc-500">
-                  No cases found.
-                </td>
-              </tr>
-            ) : (
-              cases.map((c) => {
-                const isOverdue =
-                  c.deadline_at &&
-                  new Date(c.deadline_at).getTime() < now &&
-                  !["resolved", "closed"].includes(c.status);
-                return (
-                  <tr key={c.id} className="hover:bg-zinc-50/70 transition-colors">
-                    <td className="py-2.5 px-4">
-                      <Link
-                        href={`/app/cases/${c.id}`}
-                        className="font-medium text-zinc-950 hover:text-blue-700"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono-data text-[11.5px] text-zinc-500">
-                            {c.case_number}
-                          </span>
+      {loading ? (
+        <PageSkeleton rows={6} />
+      ) : cases.length === 0 ? (
+        <EmptyState
+          title="No cases found"
+          description="Try clearing your filters, or upload mail in the Inbox to open a case automatically."
+        />
+      ) : (
+        <>
+          {/* Mobile */}
+          <div className="md:hidden panel overflow-hidden divide-y divide-line">
+            {cases.map((c) => {
+              const due = dueLabel(c.deadline_at, c.status);
+              return (
+                <Link key={c.id} href={`/app/cases/${c.id}`} className="block px-4 py-4 active:bg-surface">
+                  <div className="flex items-center justify-between gap-3 text-[12px] text-muted">
+                    <span className="font-mono-data">{c.case_number}</span>
+                    <span className={`tabular-nums ${due.overdue ? "text-rose-700 font-medium" : ""}`}>
+                      {due.text}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[15px] font-medium leading-[1.35] tracking-[-0.012em] break-words">
+                    {c.title}
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12.5px] text-muted">
+                    <StatusBadge value={c.status} />
+                    <PriorityLabel value={c.priority} />
+                    <span>{c.department}</span>
+                    {c.possible_duplicate_of_id && (
+                      <span className="text-amber-800 font-medium">Possible duplicate</span>
+                    )}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Desktop */}
+          <div className="hidden md:block panel overflow-x-auto">
+            <table className="w-full text-[13px]">
+              <thead className="border-b border-line">
+                <tr>
+                  <th className="th pl-5">Case</th>
+                  <th className="th">Status</th>
+                  <th className="th">Priority</th>
+                  <th className="th">Department</th>
+                  <th className="th hidden xl:table-cell">Activity</th>
+                  <th className="th pr-5 !text-right">Deadline</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {cases.map((c) => {
+                  const due = dueLabel(c.deadline_at, c.status);
+                  return (
+                    <tr key={c.id} className="row-hover">
+                      <td className="py-3.5 pl-5 pr-3 max-w-0 w-[42%]">
+                        <Link
+                          href={`/app/cases/${c.id}`}
+                          className="block truncate text-[14px] font-medium tracking-[-0.01em] hover:underline underline-offset-4 decoration-line-strong"
+                        >
+                          {c.title}
+                        </Link>
+                        <div className="mt-0.5 flex items-center gap-2.5 text-[12px] text-muted">
+                          <span className="font-mono-data">{c.case_number}</span>
                           {c.possible_duplicate_of_id && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-mono-data text-amber-800">
-                              POSSIBLE DUP
-                            </span>
+                            <span className="text-amber-800 font-medium">Possible duplicate</span>
                           )}
                         </div>
-                        <div className="truncate max-w-[360px] mt-0.5">
-                          {c.title}
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <StatusBadge value={c.status} />
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <PriorityLabel value={c.priority} />
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <div className="text-ink-soft">{c.department}</div>
+                        <div className="mt-0.5 text-[12px] text-muted whitespace-nowrap" title={c.owner_name ?? undefined}>
+                          {c.owner_name?.replace(/\s*\(.*\)$/, "") || "Unassigned"}
                         </div>
-                      </Link>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <StatusBadge value={c.status} />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <StatusBadge value={c.priority} />
-                    </td>
-                    <td className="py-2.5 px-3 text-[12.5px] text-zinc-600">
-                      <div>{c.department}</div>
-                      <div className="text-[11px] text-zinc-400">
-                        {c.owner_name || "Unassigned"}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-[11.5px] font-mono-data text-zinc-500 space-x-2 whitespace-nowrap">
-                      <span>{c.document_count} doc</span>
-                      {c.active_task_links > 0 && (
-                        <span className="text-violet-700">
-                          {c.active_task_links} link
+                      </td>
+                      <td className="py-3.5 px-3 text-muted whitespace-nowrap hidden xl:table-cell">
+                        {activity(c)}
+                      </td>
+                      <td
+                        className="py-3.5 pl-3 pr-5 text-right tabular-nums whitespace-nowrap"
+                        title={formatShortDate(c.deadline_at)}
+                      >
+                        <span className={due.overdue ? "text-rose-700 font-medium" : "text-muted"}>
+                          {due.text}
                         </span>
-                      )}
-                      {c.pending_approvals > 0 && (
-                        <span className="text-amber-700">
-                          {c.pending_approvals} apr
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className={`py-2.5 px-4 text-right text-[12px] font-mono-data whitespace-nowrap ${
-                        isOverdue ? "text-rose-700 font-medium" : "text-zinc-500"
-                      }`}
-                    >
-                      {isOverdue && (
-                        <AlertCircle className="w-3.5 h-3.5 inline mr-1 -mt-0.5" />
-                      )}
-                      {formatShortDate(c.deadline_at)}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }

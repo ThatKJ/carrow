@@ -4,22 +4,24 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  ArrowLeft,
-  Download,
-  Link2,
-  Send,
-  FileText,
+  ArrowRight,
+  Check,
   Copy,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
+  Download,
+  FileText,
+  Link2,
+  LockKeyhole,
+  Sparkles,
 } from "lucide-react";
 import {
   StatusBadge,
+  PriorityLabel,
   formatDateTime,
   formatShortDate,
   formatDisplayValue,
+  humanizeLabel,
 } from "@/components/status-badge";
+import { AlertBanner, BackLink, Confidence, EmptyState, PageSkeleton, Panel } from "@/components/ui";
 
 interface CasePayload {
   caseItem: {
@@ -131,6 +133,41 @@ const DEPARTMENTS = [
   "People Ops",
 ];
 
+type ObservedField = CasePayload["observedFields"][number];
+
+/** "On track, 20 days left" instead of a raw hour count. */
+function slaText(sla: NonNullable<CasePayload["assistant"]>["slaRisk"]): string {
+  if (sla.hoursRemaining === null) return sla.label;
+  const h = Math.abs(sla.hoursRemaining);
+  const span = h >= 48 ? `${Math.round(h / 24)} days` : `${h} ${h === 1 ? "hour" : "hours"}`;
+  if (sla.status === "overdue") return `Overdue by ${span}`;
+  return `${sla.status === "at_risk" ? "At risk" : "On track"}, ${span} left`;
+}
+
+function moneyOf(f: ObservedField): number | null {
+  const m = (f.normalized_value ?? "").match(/^[A-Z]{3}\s+(-?[0-9]+(?:\.[0-9]+)?)$/);
+  return m ? Number(m[1]) : null;
+}
+
+const displayOf = (f: ObservedField) => formatDisplayValue(f.normalized_value || f.field_value);
+
+/** One row per fact; each distinct value keeps its best-supported source. */
+function groupFacts(fields: ObservedField[]) {
+  const byKey = new Map<string, { key: string; label: string; values: Array<{ best: ObservedField; sources: number }> }>();
+  for (const f of fields) {
+    const g = byKey.get(f.field_key) ?? { key: f.field_key, label: f.field_label, values: [] };
+    const same = g.values.find((v) => displayOf(v.best) === displayOf(f));
+    if (same) {
+      same.sources += 1;
+      if (f.human_corrected > same.best.human_corrected || f.confidence > same.best.confidence) same.best = f;
+    } else g.values.push({ best: f, sources: 1 });
+    byKey.set(f.field_key, g);
+  }
+  return [...byKey.values()];
+}
+
+const factHref = (f: ObservedField) => `/app/documents/${f.document_id}?field=${f.id}`;
+
 export default function CaseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<CasePayload | null>(null);
@@ -151,6 +188,7 @@ export default function CaseDetailPage() {
   const [linkItems, setLinkItems] = useState("");
   const [linkDays, setLinkDays] = useState(7);
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/cases/${id}`);
@@ -173,10 +211,20 @@ export default function CaseDetailPage() {
   }, [load]);
 
   if (loading) {
-    return <div className="py-20 text-center text-[13px] text-zinc-500">Loading case…</div>;
+    return <PageSkeleton rows={6} />;
   }
   if (!data) {
-    return <div className="py-20 text-center text-[13px] text-zinc-500">Case not found.</div>;
+    return (
+      <EmptyState
+        title="Case not found"
+        description="It may belong to another workspace, or the link may be incomplete."
+        action={
+          <Link href="/app/cases" className="btn btn-primary">
+            Browse cases
+          </Link>
+        }
+      />
+    );
   }
 
   const {
@@ -280,6 +328,7 @@ export default function CaseDetailPage() {
     if (!res.ok) setErr(json.error || "Could not create TaskLink.");
     else {
       setCreatedUrl(json.url);
+      setCopied(false);
       setMsg("Zero-login TaskLink generated. Copy it below (shown once).");
       setShowLinkForm(false);
       await load();
@@ -291,158 +340,229 @@ export default function CaseDetailPage() {
     await load();
   }
 
-  return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <Link
-            href="/app/cases"
-            className="mt-1 p-1.5 rounded-md border border-zinc-200 hover:bg-zinc-50 text-zinc-600"
-            aria-label="Back to cases"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-mono-data text-[12px] text-zinc-500">
-                {c.case_number}
-              </span>
-              <StatusBadge value={c.status} />
-              <StatusBadge value={c.priority} />
-            </div>
-            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-zinc-950 mt-0.5">
-              {c.title}
-            </h1>
-            <p className="text-[13px] text-zinc-600 mt-0.5">{c.summary}</p>
-          </div>
-        </div>
+  const closed = c.status === "closed";
+  const facts = groupFacts(observedFields);
+  const conflicts = contradictions.map((ct) => {
+    // Oldest source first, so the later document reads as the change
+    const sources = observedFields.filter((f) => f.field_key === ct.fieldKey).reverse();
+    const distinct = sources.filter(
+      (f, i) => sources.findIndex((o) => displayOf(o) === displayOf(f)) === i
+    );
+    const [a, b] = [distinct[0], distinct[1]];
+    const ma = a ? moneyOf(a) : null;
+    const mb = b ? moneyOf(b) : null;
+    return { ...ct, distinct, delta: distinct.length === 2 && ma !== null && mb !== null ? mb - ma : null };
+  });
+  const sla = assistant?.slaRisk;
+  const slaUrgent = sla?.status === "overdue" || sla?.status === "at_risk";
 
-        <div className="flex items-center gap-2 shrink-0">
-          {c.status !== "closed" && (
+  return (
+    <div className="space-y-6">
+      <BackLink href="/app/cases" label="Cases" />
+
+      <div className="!-mt-2 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0 max-w-[760px]">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="font-mono-data text-[13px] text-muted">{c.case_number}</span>
+            <StatusBadge value={c.status} />
+            {!closed && <PriorityLabel value={c.priority} />}
+          </div>
+          <h1 className="page-title mt-2.5 break-words">{c.title}</h1>
+          {c.summary && (
+            <p className="text-[14px] leading-[1.55] text-muted mt-1.5 break-words">{c.summary}</p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {!closed && (
             <button
               onClick={() => setShowLinkForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-800 text-[12.5px] font-medium hover:bg-violet-100 cursor-pointer"
+              aria-expanded={showLinkForm}
+              className="btn btn-secondary"
             >
               <Link2 className="w-3.5 h-3.5" /> New TaskLink
             </button>
           )}
-          <a
-            href={`/api/cases/${c.id}/export`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 text-[12.5px] hover:bg-stone-50"
-          >
+          <a href={`/api/cases/${c.id}/export`} className="btn btn-secondary">
             <Download className="w-3.5 h-3.5" /> Export proof
           </a>
         </div>
       </div>
 
-      {possibleDup && (
-        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-amber-900">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>
-              Possible related/duplicate case detected:{" "}
-              <Link
-                href={`/app/cases/${possibleDup.id}`}
-                className="font-mono-data font-medium underline"
-              >
-                {possibleDup.case_number}
-              </Link>{" "}
-              ({possibleDup.title})
+      {/* The notch: one obsidian surface that always says what happens next */}
+      {closed ? (
+        <section className="notch rounded-[20px] p-5 sm:p-7 flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
+          <div className="flex items-start gap-4 min-w-0 flex-1 basis-[300px]">
+            <span className="w-11 h-11 shrink-0 rounded-full bg-emerald-400/15 grid place-items-center">
+              <LockKeyhole className="w-5 h-5 text-emerald-300" strokeWidth={1.8} />
             </span>
+            <div className="min-w-0">
+              <h2 className="text-[19px] leading-[1.25] font-semibold tracking-[-0.025em]">
+                Closed and sealed with proof
+              </h2>
+              <p className="mt-1.5 text-[14px] leading-[1.55] text-white/70 max-w-[620px]">
+                {c.completion_summary || "Case completed and sealed in the audit ledger."}
+              </p>
+            </div>
           </div>
-          <button
-            onClick={() => patchCase({ dismissDuplicate: true }, "Duplicate warning dismissed.")}
-            className="text-[12px] font-medium underline cursor-pointer"
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/app/audit" className="btn btn-inverse-ghost">
+              View audit trail
+            </Link>
+            <a href={`/api/cases/${c.id}/export`} className="btn btn-inverse">
+              <Download className="w-3.5 h-3.5" /> Download proof
+            </a>
+          </div>
+        </section>
+      ) : (
+        assistant && (
+          <section
+            aria-label="Suggested next action"
+            className="notch rounded-[20px] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-5"
           >
-            Dismiss
-          </button>
-        </div>
+            <div className="min-w-0 flex-1 basis-[300px]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
+                <span className="text-steel">Next action</span>
+                <span className="inline-flex items-center gap-1.5 text-white/70">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      sla?.status === "overdue"
+                        ? "bg-rose-500"
+                        : sla?.status === "at_risk"
+                          ? "bg-amber-400"
+                          : "bg-emerald-400"
+                    }`}
+                  />
+                  {sla && slaText(sla)}
+                </span>
+              </div>
+              <h2 className="mt-2 text-[20px] leading-[1.25] font-semibold tracking-[-0.028em]">
+                {conflicts.length === 1
+                  ? "Reconcile one contradiction between documents"
+                  : assistant.nextAction.headline}
+              </h2>
+              {assistant.nextAction.type !== "resolve_contradiction" && (
+                <p className="mt-1 text-[14px] leading-[1.55] text-white/70">
+                  {assistant.nextAction.detail}
+                </p>
+              )}
+              <p className="mt-1.5 text-[12.5px] text-white/60">
+                Advisory suggestion. Verify against the source documents below.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {slaUrgent && c.priority !== "critical" && (
+                <button
+                  onClick={() => patchCase({ priority: "critical" }, "Escalated to Critical priority.")}
+                  className="btn btn-inverse-ghost"
+                >
+                  Escalate SLA
+                </button>
+              )}
+              {assistant.nextAction.type === "resolve_contradiction" && documents[0] && (
+                <Link
+                  href={
+                    conflicts[0]?.distinct.length
+                      ? factHref(conflicts[0].distinct[conflicts[0].distinct.length - 1])
+                      : `/app/documents/${documents[0].id}`
+                  }
+                  className="btn btn-inverse"
+                >
+                  Inspect conflicting document <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+              {assistant.nextAction.type === "decide_approval" && (
+                <Link href="/app/approvals" className="btn btn-inverse">
+                  Review approval <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
+              {assistant.nextAction.type === "send_tasklink" && (
+                <button onClick={() => setShowLinkForm(true)} className="btn btn-inverse">
+                  Request missing documents
+                </button>
+              )}
+            </div>
+          </section>
+        )
       )}
 
+      {msg && <AlertBanner tone="success">{msg}</AlertBanner>}
+      {err && <AlertBanner tone="error">{err}</AlertBanner>}
+
       {createdUrl && (
-        <div className="p-3.5 rounded-lg border border-violet-300 bg-violet-50 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[11.5px] font-semibold text-violet-900">
-              Shareable zero-login TaskLink (token stored hashed — copy now)
-            </div>
-            <div className="font-mono-data text-[12px] text-violet-800 truncate mt-0.5">
-              {createdUrl}
-            </div>
+        <div className="rounded-[var(--radius-panel)] border border-steel/60 bg-steel-soft p-5 flex flex-wrap items-center justify-between gap-4 animate-subtle">
+          <div className="min-w-0 flex-1 basis-[260px]">
+            <div className="panel-title">Your TaskLink is ready. Copy it now, it is shown once.</div>
+            <div className="mt-1.5 font-mono-data text-[13px] text-ink-soft break-all">{createdUrl}</div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => navigator.clipboard?.writeText(createdUrl)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-violet-700 text-white text-[12px] cursor-pointer"
-            >
-              <Copy className="w-3 h-3" /> Copy
-            </button>
-            <a
-              href={createdUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="px-2.5 py-1 rounded border border-violet-300 bg-white text-violet-800 text-[12px]"
-            >
-              Open →
+            <a href={createdUrl} target="_blank" rel="noreferrer" className="btn btn-secondary">
+              Preview
             </a>
+            <button
+              onClick={() => {
+                navigator.clipboard?.writeText(createdUrl).then(() => setCopied(true));
+              }}
+              className="btn btn-primary"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? "Copied" : "Copy link"}
+            </button>
           </div>
         </div>
       )}
 
       {showLinkForm && (
-        <form
-          onSubmit={createTaskLink}
-          className="p-4 rounded-lg border border-violet-200 bg-violet-50/40 space-y-3"
-        >
-          <div className="text-[13px] font-semibold text-zinc-900">
-            Create Zero-Login External TaskLink
-          </div>
-          <div className="grid md:grid-cols-3 gap-3">
+        <form onSubmit={createTaskLink} className="panel p-5 sm:p-6 animate-subtle">
+          <h2 className="panel-title">New TaskLink</h2>
+          <p className="mt-1 text-[13px] text-muted">
+            The recipient uploads straight into this case. No account, no fee.
+          </p>
+          <div className="mt-5 grid md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                Request title
-              </label>
+              <label htmlFor="tl-title" className="field-label">Request title</label>
               <input
+                id="tl-title"
                 required
                 value={linkTitle}
                 onChange={(e) => setLinkTitle(e.target.value)}
-                placeholder="e.g., Updated Certificate of Insurance"
-                className="w-full px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px]"
+                placeholder="Updated Certificate of Insurance"
+                className="field w-full"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                Recipient name
-              </label>
+              <label htmlFor="tl-name" className="field-label">Recipient name</label>
               <input
+                id="tl-name"
                 value={linkRecipient}
                 onChange={(e) => setLinkRecipient(e.target.value)}
                 placeholder="Vendor or tenant name"
-                className="w-full px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px]"
+                className="field w-full"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                Recipient email (optional)
-              </label>
+              <label htmlFor="tl-email" className="field-label">Recipient email (optional)</label>
               <input
+                id="tl-email"
                 type="email"
                 value={linkEmail}
                 onChange={(e) => setLinkEmail(e.target.value)}
                 placeholder="vendor@example.com"
-                className="w-full px-3 py-1.5 rounded-md border border-stone-200 bg-white text-[13px]"
+                className="field w-full"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label htmlFor="tl-items" className="field-label">Requested items, one per line</label>
+              <textarea
+                id="tl-items"
+                rows={3}
+                value={linkItems}
+                onChange={(e) => setLinkItems(e.target.value)}
+                className="field w-full"
               />
             </div>
           </div>
-          <textarea
-            rows={3}
-            value={linkItems}
-            onChange={(e) => setLinkItems(e.target.value)}
-            placeholder="One requested item per line…"
-            className="w-full px-3 py-2 rounded-md border border-zinc-200 bg-white text-[12.5px]"
-          />
-          <div className="flex items-center justify-between">
-            <label className="text-[12px] text-zinc-600 flex items-center gap-2">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <label className="text-[13px] text-muted flex items-center gap-2.5">
               Expires in
               <input
                 type="number"
@@ -450,22 +570,15 @@ export default function CaseDetailPage() {
                 max={30}
                 value={linkDays}
                 onChange={(e) => setLinkDays(Number(e.target.value))}
-                className="w-16 px-2 py-1 rounded border border-zinc-200 bg-white font-mono-data"
+                className="field w-[68px] tabular-nums"
               />
               days
             </label>
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowLinkForm(false)}
-                className="px-3 py-1.5 text-[12.5px] text-zinc-600 cursor-pointer"
-              >
+              <button type="button" onClick={() => setShowLinkForm(false)} className="btn btn-ghost">
                 Cancel
               </button>
-              <button
-                type="submit"
-                className="px-3.5 py-1.5 rounded-md bg-zinc-950 text-white text-[12.5px] font-medium cursor-pointer"
-              >
+              <button type="submit" className="btn btn-primary">
                 Generate TaskLink
               </button>
             </div>
@@ -473,248 +586,215 @@ export default function CaseDetailPage() {
         </form>
       )}
 
-      {msg && (
-        <div className="p-2.5 rounded-md border border-emerald-200 bg-emerald-50 text-[12.5px] text-emerald-800">
-          {msg}
-        </div>
-      )}
-      {err && (
-        <div className="p-2.5 rounded-md border border-rose-200 bg-rose-50 text-[12.5px] text-rose-700">
-          {err}
-        </div>
-      )}
-
-      {/* Main Split */}
-      {assistant && (
-        <div className="p-4 rounded-xl border border-stone-200 bg-white flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-500">
-                Next Obvious Action
-              </span>
-              <span
-                className={`text-[10.5px] font-mono-data px-1.5 py-0.5 rounded ${
-                  assistant.slaRisk.status === "overdue"
-                    ? "bg-rose-100 text-rose-800"
-                    : assistant.slaRisk.status === "at_risk"
-                      ? "bg-amber-100 text-amber-800"
-                      : "bg-emerald-50 text-emerald-700"
-                }`}
-              >
-                {assistant.slaRisk.label}
-              </span>
-            </div>
-            <div className="text-[14.5px] font-semibold text-stone-950">
-              {assistant.nextAction.headline}
-            </div>
-            {assistant.nextAction.type !== "resolve_contradiction" && (
-              <div className="text-[12.5px] text-stone-600">{assistant.nextAction.detail}</div>
-            )}
-            <div className="text-[11px] text-stone-400 pt-0.5">
-              Advisory suggestion — verify against source documents below.
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {assistant.nextAction.type === "resolve_contradiction" && documents[0] && (
-              <Link
-                href={`/app/documents/${documents[0].id}`}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-700 text-white text-[12.5px] font-medium hover:bg-rose-800"
-              >
-                Inspect conflicting doc →
-              </Link>
-            )}
-            {assistant.nextAction.type === "decide_approval" && (
-              <Link
-                href="/app/approvals"
-                className="px-3.5 py-1.5 rounded-lg bg-[#141413] text-white text-[12.5px] font-medium hover:bg-stone-800"
-              >
-                Review approval →
-              </Link>
-            )}
-            {assistant.nextAction.type === "send_tasklink" && (
-              <button
-                onClick={() => setShowLinkForm(true)}
-                className="px-3.5 py-1.5 rounded-lg bg-violet-700 text-white text-[12.5px] font-medium hover:bg-violet-800 cursor-pointer"
-              >
-                Request missing docs
-              </button>
-            )}
-            {(assistant.slaRisk.status === "overdue" || assistant.slaRisk.status === "at_risk") &&
-              c.priority !== "critical" && (
-                <button
-                  onClick={() => patchCase({ priority: "critical" }, "Escalated to Critical priority.")}
-                  className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 text-[12px] font-medium hover:bg-rose-50 cursor-pointer"
-                >
-                  Escalate SLA
-                </button>
-              )}
-          </div>
-        </div>
-      )}
-
-      {contradictions.length > 0 && (
-        <div
-          role="alert"
-          className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-[12.5px] text-rose-900 space-y-1"
+      {possibleDup && (
+        <AlertBanner
+          tone="warning"
+          action={
+            <button
+              onClick={() => patchCase({ dismissDuplicate: true }, "Duplicate warning dismissed.")}
+              className="btn btn-secondary btn-sm"
+            >
+              Dismiss
+            </button>
+          }
         >
-          <div className="flex items-center gap-2 font-semibold">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-            Conflicting values found across linked documents
-          </div>
-          <ul className="list-disc list-inside text-rose-800 space-y-0.5">
-            {contradictions.map((ct, idx) => (
-              <li key={idx}>{ct.summary}</li>
-            ))}
-          </ul>
-        </div>
+          This may duplicate{" "}
+          <Link href={`/app/cases/${possibleDup.id}`} className="text-link font-mono-data">
+            {possibleDup.case_number}
+          </Link>{" "}
+          ({possibleDup.title}).
+        </AlertBanner>
       )}
 
-      <div className="grid lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 space-y-5">
-          {/* Observed Facts (Evidence-Linked) */}
-          {observedFields.length > 0 && (
-            <div className="p-4 rounded-xl border border-stone-200 bg-white">
-              <div className="flex items-center justify-between mb-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                  Key Facts from Documents
-                </div>
-                <span className="text-[11px] text-stone-400">
-                  Click any fact to inspect source highlight
-                </span>
-              </div>
-              <div className="grid sm:grid-cols-2 gap-2.5">
-                {observedFields.slice(0, 8).map((f) => {
-                  const hasConflict = conflictingKeys.has(f.field_key);
-                  return (
-                    <Link
-                      key={f.id}
-                      href={`/app/documents/${f.document_id}`}
-                      className={`p-2.5 rounded-lg border transition-colors ${
-                        hasConflict
-                          ? "border-rose-300 bg-rose-50/40 hover:border-rose-400"
-                          : "border-stone-200 bg-stone-50/40 hover:border-stone-300"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
-                        <span className="flex items-center gap-1.5">
-                          {f.field_label}
-                          {hasConflict && (
-                            <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 text-[10px] font-semibold">
-                              Conflict
+      {conflicts.length > 0 && (
+        <section role="alert" className="panel overflow-hidden !border-rose-200">
+          <h2 className="px-5 py-3.5 panel-title bg-rose-50/60 border-b border-rose-200">
+            Conflicting values across linked documents
+          </h2>
+          <div className="divide-y divide-line">
+            {conflicts.map((ct, idx) =>
+              ct.distinct.length >= 2 ? (
+                <div key={idx} className="p-5">
+                  <div className="text-[13px] text-muted">{ct.fieldLabel}</div>
+                  <div
+                    className={`mt-3 grid items-stretch gap-3 ${
+                      ct.distinct.length === 2 ? "sm:grid-cols-[1fr_auto_1fr]" : "sm:grid-cols-2 lg:grid-cols-3"
+                    }`}
+                  >
+                    {ct.distinct.map((f, i) => (
+                      <React.Fragment key={f.id}>
+                        {i === 1 && ct.distinct.length === 2 && (
+                          <div className="flex items-center justify-center px-2">
+                            <span className="h-8 px-3 rounded-full bg-rose-700 text-white text-[13px] font-medium tabular-nums inline-flex items-center">
+                              {ct.delta !== null
+                                ? `${ct.delta > 0 ? "+" : "−"}$${Math.abs(ct.delta).toLocaleString("en-US", { minimumFractionDigits: 2 })}`
+                                : "Differs"}
                             </span>
+                          </div>
+                        )}
+                        <Link
+                          href={factHref(f)}
+                          className="group min-w-0 rounded-xl border border-line px-4 py-3.5 hover:border-line-strong hover:bg-surface transition-colors"
+                        >
+                          <div className="text-[22px] leading-tight font-semibold tracking-[-0.035em] tabular-nums break-words">
+                            {displayOf(f)}
+                          </div>
+                          <div className="mt-1.5 flex items-center justify-between gap-3 text-[12px] text-muted">
+                            <span className="font-mono-data truncate">{f.filename}</span>
+                            <span className="shrink-0 group-hover:text-ink">Page {f.page_number}</span>
+                          </div>
+                        </Link>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p key={idx} className="px-5 py-4 text-[13.5px] leading-[1.55]">{ct.summary}</p>
+              )
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="min-w-0 lg:col-span-8 space-y-6">
+          {/* Evidence: read from documents, always cited */}
+          {facts.length > 0 && (
+            <Panel
+              flush
+              title="Evidence from the documents"
+              action={<span className="text-[12.5px] text-muted">Select a fact to see it on the scan</span>}
+            >
+              <div className="divide-y divide-line">
+                {facts.map((g) =>
+                  g.values.map(({ best: f, sources }, i) => {
+                    const conflict = conflictingKeys.has(g.key);
+                    return (
+                      <Link
+                        key={f.id}
+                        href={factHref(f)}
+                        className="row-hover group grid grid-cols-[1fr_auto] sm:grid-cols-[128px_minmax(0,1fr)_minmax(0,150px)_72px] items-center gap-x-4 gap-y-1 px-5 py-3 focus-visible:outline-offset-[-2px]"
+                      >
+                        <span className="col-span-2 sm:col-span-1 text-[13px] text-muted">
+                          {i === 0 && g.label}
+                        </span>
+                        <span className="min-w-0 text-[14px] font-medium tracking-[-0.01em] tabular-nums break-words">
+                          <span className={conflict ? "text-rose-700" : ""}>{displayOf(f)}</span>
+                          {conflict && (
+                            <span className="ml-2 text-[12px] font-medium text-rose-700">Conflict</span>
                           )}
                         </span>
-                        <span className="font-mono-data">
-                          {f.human_corrected ? "Verified" : `${Math.round(f.confidence * 100)}%`}
+                        <span className="hidden sm:block text-[12px] text-muted truncate group-hover:text-ink transition-colors" title={`${f.filename}, page ${f.page_number}`}>
+                          {sources > 1 ? `${sources} documents agree` : f.filename}
                         </span>
-                      </div>
-                      <div className="text-[13.5px] font-medium text-stone-950 truncate mt-0.5">
-                        {formatDisplayValue(f.normalized_value || f.field_value)}
-                      </div>
-                      <div className="text-[10.5px] font-mono-data text-stone-400 truncate mt-0.5">
-                        {f.filename} · p.{f.page_number}
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Missing Info + Next Steps (hidden once case is sealed/closed) */}
-          {c.status !== "closed" && (missingItems.length > 0 || suggestedSteps.length > 0) && (
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-lg border border-zinc-200 bg-white">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
-                  Missing Information Detected
-                </div>
-                {missingItems.length === 0 ? (
-                  <div className="text-[12.5px] text-emerald-700">No missing items flagged.</div>
-                ) : (
-                  <ul className="space-y-1.5 text-[12.5px] text-zinc-800">
-                    {missingItems.map((m, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                        <span>{m}</span>
-                      </li>
-                    ))}
-                  </ul>
+                        <span className="flex items-center justify-self-end">
+                          {f.human_corrected ? (
+                            <span className="inline-flex items-center gap-1 text-[12px] text-emerald-800">
+                              <Check className="w-3 h-3" strokeWidth={2.6} /> Verified
+                            </span>
+                          ) : (
+                            <Confidence value={f.confidence} />
+                          )}
+                        </span>
+                      </Link>
+                    );
+                  })
                 )}
               </div>
-              <div className="p-4 rounded-lg border border-zinc-200 bg-white">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
-                  Suggested Next Steps
+            </Panel>
+          )}
+
+          {/* Suggestions: visibly provisional, never styled like evidence */}
+          {!closed && (missingItems.length > 0 || suggestedSteps.length > 0 || draft || !hasPendingApproval) && (
+            <section className="rounded-[var(--radius-panel)] border border-dashed border-steel bg-steel-soft/45 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h2 className="panel-title inline-flex items-center gap-2">
+                  <Sparkles className="w-3.5 h-3.5 text-steel-ink" /> Suggested by Carrow
+                </h2>
+                <span className="text-[12.5px] text-steel-ink">Not evidence. Check before acting.</span>
+              </div>
+
+              {(missingItems.length > 0 || suggestedSteps.length > 0) && (
+                <div className="mt-4 grid md:grid-cols-2 gap-x-8 gap-y-5">
+                  <div>
+                    <h3 className="text-[13px] font-medium">Missing information</h3>
+                    {missingItems.length === 0 ? (
+                      <p className="mt-2 text-[13.5px] text-muted">No missing items flagged.</p>
+                    ) : (
+                      <ul className="mt-2 space-y-2 text-[13.5px] leading-[1.5]">
+                        {missingItems.map((m, i) => (
+                          <li key={i} className="flex items-start gap-2.5">
+                            <span className="mt-[7px] w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                            <span className="min-w-0 break-words">{m}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {suggestedSteps.length > 0 && (
+                    <div>
+                      <h3 className="text-[13px] font-medium">Next steps</h3>
+                      <ol className="mt-2 space-y-2 text-[13.5px] leading-[1.5]">
+                        {suggestedSteps.map((s, i) => (
+                          <li key={i} className="flex items-start gap-2.5">
+                            <span className="font-mono-data text-[12px] leading-[20px] text-muted shrink-0">{i + 1}</span>
+                            <span className="min-w-0 break-words">{s}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                 </div>
-                <ol className="space-y-1.5 text-[12.5px] text-zinc-700 list-decimal list-inside">
-                  {suggestedSteps.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ol>
+              )}
+
+              <div className="mt-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                  <label htmlFor="draft" className="field-label">Draft reply</label>
+                  <span className="text-[12.5px] text-muted mb-1.5">Requires human approval before sending</span>
+                </div>
+                <textarea
+                  id="draft"
+                  rows={8}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  className="field w-full !text-[14px] !leading-[1.65] !p-4"
+                />
+                <div className="mt-3 flex items-center justify-end gap-2">
+                  <button
+                    onClick={() => patchCase({ draftResponse: draft }, "Draft response saved.")}
+                    className="btn btn-secondary"
+                  >
+                    Save draft
+                  </button>
+                  <button onClick={sendForApproval} disabled={!draft.trim()} className="btn btn-primary">
+                    Route for approval
+                  </button>
+                </div>
               </div>
-            </div>
+            </section>
           )}
 
-          {/* Outbound Response Draft (hidden once case is closed) */}
-          {c.status !== "closed" && (
-          <div className="p-4 rounded-xl border border-stone-200 bg-white space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="text-[13px] font-semibold text-zinc-900">
-                Outbound Response Draft
-              </div>
-              <span className="text-[11px] text-zinc-500">
-                Requires human approval before sending
-              </span>
-            </div>
-            <textarea
-              rows={6}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              className="w-full px-3 py-2 rounded-md border border-zinc-200 text-[12.5px] font-mono-data leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-            />
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => patchCase({ draftResponse: draft }, "Draft response saved.")}
-                className="px-3 py-1.5 rounded-md border border-zinc-200 text-[12.5px] text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-              >
-                Save draft
-              </button>
-              <button
-                onClick={sendForApproval}
-                disabled={!draft.trim()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#141413] text-white text-[12.5px] font-medium hover:bg-stone-800 cursor-pointer disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" /> Route for approval
-              </button>
-            </div>
-          </div>
-          )}
-
-          {/* Linked Documents */}
-          <div className="rounded-lg border border-zinc-200 overflow-hidden">
-            <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-[13px] font-semibold text-zinc-900">
-              Linked Correspondence ({documents.length})
-            </div>
-            <div className="divide-y divide-zinc-200">
+          <Panel flush title="Linked correspondence" count={documents.length}>
+            <div className="divide-y divide-line">
               {documents.length === 0 ? (
-                <div className="p-6 text-center text-[12.5px] text-zinc-500">
-                  No documents linked yet.
-                </div>
+                <p className="px-5 py-6 text-[13.5px] text-muted">No documents linked yet.</p>
               ) : (
                 documents.map((d) => (
                   <Link
                     key={d.id}
                     href={`/app/documents/${d.id}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-zinc-50"
+                    className="row-hover flex items-center justify-between gap-3 px-5 py-3.5 focus-visible:outline-offset-[-2px]"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <FileText className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-8 h-10 shrink-0 rounded-[4px] border border-line bg-white shadow-panel grid place-items-center">
+                        <FileText className="w-3.5 h-3.5 text-muted" strokeWidth={1.7} />
+                      </span>
                       <div className="min-w-0">
-                        <div className="text-[13px] font-medium text-zinc-900 truncate">
-                          {d.filename}
-                        </div>
-                        <div className="text-[11px] font-mono-data text-zinc-500">
-                          {d.channel} · {Math.round(d.overall_confidence * 100)}% conf ·{" "}
-                          {formatDateTime(d.created_at)}
+                        <div className="text-[13.5px] font-medium truncate">{d.filename}</div>
+                        <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-muted tabular-nums">
+                          <span>{humanizeLabel(d.channel)}</span>
+                          <span>{Math.round(d.overall_confidence * 100)}% confidence</span>
+                          <span>{formatDateTime(d.created_at)}</span>
                         </div>
                       </div>
                     </div>
@@ -723,212 +803,87 @@ export default function CaseDetailPage() {
                 ))
               )}
             </div>
-          </div>
+          </Panel>
 
-          {/* Case Timeline */}
-          <div className="rounded-lg border border-zinc-200 overflow-hidden">
-            <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-200 text-[13px] font-semibold text-zinc-900">
-              Case Timeline ({events.length})
-            </div>
-            <form onSubmit={addNote} className="p-3.5 border-b border-zinc-200 flex flex-wrap gap-2">
+          <Panel title="Timeline" count={events.length}>
+            <form onSubmit={addNote} className="grid sm:grid-cols-[1fr_1fr_auto] gap-2">
               <input
                 value={noteTitle}
                 onChange={(e) => setNoteTitle(e.target.value)}
-                placeholder="Add internal note title…"
-                className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12.5px]"
+                aria-label="Note title"
+                placeholder="Add an internal note"
+                className="field w-full min-w-0"
               />
               <input
                 value={noteDetail}
                 onChange={(e) => setNoteDetail(e.target.value)}
+                aria-label="Note details"
                 placeholder="Details (optional)"
-                className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12.5px]"
+                className="field w-full min-w-0"
               />
-              <button
-                type="submit"
-                className="px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-[12.5px] font-medium hover:bg-zinc-50 cursor-pointer"
-              >
+              <button type="submit" disabled={!noteTitle.trim()} className="btn btn-secondary">
                 Log note
               </button>
             </form>
-            <div className="divide-y divide-zinc-200">
-              {events.map((ev) => (
-                <div key={ev.id} className="px-4 py-3 text-[12.5px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-zinc-900">{ev.title}</span>
-                    <span className="text-[11px] font-mono-data text-zinc-400">
-                      {formatDateTime(ev.created_at)}
-                    </span>
-                  </div>
-                  {ev.detail && <div className="text-zinc-600 mt-0.5">{ev.detail}</div>}
-                  <div className="text-[11px] text-zinc-400 mt-1">{ev.actor_label}</div>
-                </div>
-              ))}
-            </div>
-          </div>
+            <ol className="mt-6">
+              {events.map((ev, i) => {
+                const risk = /contradiction|quarantin|reject/i.test(ev.title);
+                return (
+                  <li key={ev.id} className="relative pl-7 pb-6 last:pb-0">
+                    {i < events.length - 1 && (
+                      <span className="absolute left-[5px] top-4 bottom-[-4px] w-px bg-line" aria-hidden="true" />
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-[5px] w-[11px] h-[11px] rounded-full border-2 bg-white ${
+                        risk ? "border-rose-600" : i === 0 ? "border-ink" : "border-line-strong"
+                      }`}
+                    />
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                      <span className="min-w-0 text-[13.5px] font-medium break-words">{ev.title}</span>
+                      <time className="text-[12px] text-muted tabular-nums">{formatDateTime(ev.created_at)}</time>
+                    </div>
+                    {ev.detail && (
+                      <p className="mt-1 text-[13px] leading-[1.55] text-muted break-words">{ev.detail}</p>
+                    )}
+                    <div className="mt-1 text-[12px] text-muted break-words">{ev.actor_label}</div>
+                  </li>
+                );
+              })}
+            </ol>
+          </Panel>
         </div>
 
-        {/* Right Rail */}
-        <div className="lg:col-span-4 space-y-4">
-          {/* Metadata & Assignment */}
-          <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3 text-[12.5px]">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Assignment & Controls
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-500 mb-1">Status</label>
-              <select
-                value={c.status}
-                onChange={(e) => patchCase({ status: e.target.value }, "Status updated.")}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white"
-              >
-                <option value="open">Open</option>
-                <option value="in_review">In review</option>
-                <option value="awaiting_external">Awaiting external</option>
-                <option value="awaiting_approval">Awaiting approval</option>
-                <option value="resolved">Resolved</option>
-                <option value="closed">Closed</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-500 mb-1">Department</label>
-              <select
-                value={c.department}
-                onChange={(e) => patchCase({ department: e.target.value }, "Department updated.")}
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white"
-              >
-                {DEPARTMENTS.map((d) => (
-                  <option key={d}>{d}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-zinc-500 mb-1">Owner</label>
-              <select
-                value={c.owner_user_id ?? ""}
-                onChange={(e) =>
-                  patchCase({ ownerUserId: e.target.value || null }, "Owner assigned.")
-                }
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 bg-white"
-              >
-                <option value="">Unassigned</option>
-                {teamMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({m.role})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="pt-2 border-t border-zinc-100 space-y-1 text-[12px]">
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Sender</span>
-                <span className="text-zinc-900 truncate max-w-[180px]">{c.sender_name || "—"}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">Reference #</span>
-                <span className="font-mono-data text-zinc-900">{c.reference_number || "—"}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500">SLA Deadline</span>
-                <span className="font-mono-data text-zinc-900">{formatShortDate(c.deadline_at)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* TaskLinks */}
-          <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-3">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              External TaskLinks ({taskLinks.length})
-            </div>
-            {taskLinks.length === 0 ? (
-              <div className="text-[12px] text-zinc-500">
-                No external links issued yet.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {taskLinks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="p-2.5 rounded-md border border-zinc-200 bg-zinc-50 text-[12px]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-zinc-900 truncate">{t.title}</span>
-                      <StatusBadge value={t.status} />
-                    </div>
-                    <div className="font-mono-data text-[10.5px] text-zinc-500 mt-1">
-                      {t.token_preview} · {t.view_count} views · exp {formatShortDate(t.expires_at)}
-                    </div>
-                    {t.submission_note && (
-                      <div className="mt-1.5 text-zinc-700 bg-white p-2 rounded border border-zinc-200">
-                        {t.submission_note}
-                      </div>
-                    )}
-                    {t.status === "active" && (
-                      <button
-                        onClick={() => revokeLink(t.id)}
-                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-rose-700 hover:underline cursor-pointer"
-                      >
-                        <XCircle className="w-3 h-3" /> Revoke link
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Approvals on Case */}
-          <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-2">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Approvals ({approvals.length})
-            </div>
-            {approvals.length === 0 ? (
-              <div className="text-[12px] text-zinc-500">No approval requests.</div>
-            ) : (
-              approvals.map((a) => (
-                <Link
-                  key={a.id}
-                  href="/app/approvals"
-                  className="block p-2 rounded border border-zinc-200 hover:bg-zinc-50 text-[12px]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{a.title}</span>
-                    <StatusBadge value={a.status} />
-                  </div>
-                </Link>
-              ))
-            )}
-          </div>
-
-          {/* Close Case */}
-          {c.status !== "closed" ? (
-            <div className="p-4 rounded-lg border border-zinc-200 bg-white space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-                  Complete & Close Case
-                </div>
-                <span
-                  className={`text-[10.5px] font-mono-data px-1.5 py-0.5 rounded ${
-                    closureCheck.allowed
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-amber-50 text-amber-800"
-                  }`}
-                >
-                  {closureCheck.allowed ? "Gate clear" : `${closureCheck.blockers.length} blocker(s)`}
+        <div className="min-w-0 lg:col-span-4 space-y-6">
+          {!closed && (
+            <Panel
+              title="Path to closure"
+              action={
+                <span className={`text-[12.5px] font-medium ${closureCheck.allowed ? "text-emerald-800" : "text-amber-800"}`}>
+                  {closureCheck.allowed
+                    ? "Ready to close"
+                    : `${closureCheck.blockers.length} ${closureCheck.blockers.length === 1 ? "blocker" : "blockers"}`}
                 </span>
-              </div>
+              }
+            >
               {!closureCheck.allowed && (
-                <ul className="p-2.5 rounded-md border border-amber-200 bg-amber-50 text-[11.5px] text-amber-900 space-y-1 list-disc list-inside">
+                <ul className="mb-4 space-y-2.5 text-[13px] leading-[1.5]">
                   {closureCheck.blockers.map((b, i) => (
-                    <li key={i}>{b}</li>
+                    <li key={i} className="flex items-start gap-2.5">
+                      <span className="mt-[3px] w-3.5 h-3.5 rounded-full border-[1.5px] border-amber-600 shrink-0" />
+                      {b}
+                    </li>
                   ))}
                 </ul>
               )}
+              <label htmlFor="close-summary" className="field-label">Completion summary</label>
               <textarea
+                id="close-summary"
                 rows={2}
                 value={closeSummary}
                 onChange={(e) => setCloseSummary(e.target.value)}
-                placeholder="Completion summary for audit record…"
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12px]"
+                placeholder="What was decided, for the audit record"
+                className="field w-full"
               />
               <button
                 disabled={!closureCheck.allowed}
@@ -942,28 +897,129 @@ export default function CaseDetailPage() {
                     "Case closed with audit summary."
                   )
                 }
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-md bg-emerald-700 text-white text-[12.5px] font-medium hover:bg-emerald-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn btn-primary w-full mt-3 h-10"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" /> Close case with proof
+                Close case with proof
               </button>
-            </div>
-          ) : (
-            <div className="p-4 rounded-lg border border-emerald-200 bg-emerald-50/60 space-y-1.5 text-[12px]">
-              <div className="flex items-center gap-1.5 font-semibold text-emerald-900">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                Verified Case Completion Proof
-              </div>
-              <p className="text-emerald-800">
-                {c.completion_summary || "Case completed and sealed in the audit ledger."}
-              </p>
-              <a
-                href={`/api/cases/${c.id}/export`}
-                className="inline-flex items-center gap-1 text-emerald-900 font-medium underline pt-1"
-              >
-                <Download className="w-3 h-3" /> Download audit proof JSON
-              </a>
-            </div>
+            </Panel>
           )}
+
+          <Panel title="Assignment">
+            <div className="space-y-3.5">
+              <div>
+                <label htmlFor="f-status" className="field-label">Status</label>
+                <select
+                  id="f-status"
+                  value={c.status}
+                  onChange={(e) => patchCase({ status: e.target.value }, "Status updated.")}
+                  className="field w-full"
+                >
+                  <option value="open">Open</option>
+                  <option value="in_review">In review</option>
+                  <option value="awaiting_external">Awaiting external</option>
+                  <option value="awaiting_approval">Awaiting approval</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="f-dept" className="field-label">Department</label>
+                <select
+                  id="f-dept"
+                  value={c.department}
+                  onChange={(e) => patchCase({ department: e.target.value }, "Department updated.")}
+                  className="field w-full"
+                >
+                  {DEPARTMENTS.map((d) => (
+                    <option key={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="f-owner" className="field-label">Owner</label>
+                <select
+                  id="f-owner"
+                  value={c.owner_user_id ?? ""}
+                  onChange={(e) => patchCase({ ownerUserId: e.target.value || null }, "Owner assigned.")}
+                  className="field w-full"
+                >
+                  <option value="">Unassigned</option>
+                  {teamMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <dl className="mt-5 pt-3 border-t border-line text-[13px]">
+              {[
+                ["Sender", c.sender_name || "—"],
+                ["Reference", c.reference_number || "—"],
+                ["SLA deadline", formatShortDate(c.deadline_at)],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 py-1.5">
+                  <dt className="text-muted shrink-0">{k}</dt>
+                  <dd className="min-w-0 truncate tabular-nums" title={v}>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </Panel>
+
+          <Panel title="TaskLinks" count={taskLinks.length}>
+            {taskLinks.length === 0 ? (
+              <p className="text-[13px] text-muted">No external links issued yet.</p>
+            ) : (
+              <div className="divide-y divide-line -my-3">
+                {taskLinks.map((t) => (
+                  <div key={t.id} className="py-3.5">
+                    <div className="text-[13.5px] font-medium leading-[1.4] break-words">{t.title}</div>
+                    {t.recipient_name && (
+                      <div className="mt-0.5 text-[12.5px] text-muted">{t.recipient_name}</div>
+                    )}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-muted tabular-nums">
+                      <StatusBadge value={t.status} />
+                      <span>{t.view_count} {t.view_count === 1 ? "view" : "views"}</span>
+                      <span>Expires {formatShortDate(t.expires_at)}</span>
+                    </div>
+                    <div className="mt-2 font-mono-data text-[12px] text-muted">{t.token_preview}</div>
+                    {t.submission_note && (
+                      <div className="mt-2.5 px-3 py-2.5 rounded-xl bg-surface text-[13px] leading-[1.5] break-words">
+                        {t.submission_note}
+                      </div>
+                    )}
+                    {t.status === "active" && (
+                      <button
+                        onClick={() => revokeLink(t.id)}
+                        className="mt-2 text-[12.5px] font-medium text-rose-700 hover:underline underline-offset-4 rounded"
+                      >
+                        Revoke link
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="Approvals" count={approvals.length}>
+            {approvals.length === 0 ? (
+              <p className="text-[13px] text-muted">No approval requests.</p>
+            ) : (
+              <div className="divide-y divide-line -my-3">
+                {approvals.map((a) => (
+                  <Link key={a.id} href="/app/approvals" className="group block py-3.5 rounded">
+                    <div className="text-[13.5px] font-medium leading-[1.4] break-words group-hover:underline underline-offset-4 decoration-line-strong">
+                      {a.title}
+                    </div>
+                    <div className="mt-2">
+                      <StatusBadge value={a.status} />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </Panel>
         </div>
       </div>
     </div>

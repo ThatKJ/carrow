@@ -23,11 +23,11 @@ export function CarrowLogo({
           width="28"
           height="28"
           rx="7"
-          fill={inverted ? "#FFFFFF" : "#09090B"}
+          fill={inverted ? "#FFFFFF" : "#030712"}
         />
         <path
           d="M8.5 9.5L13 14L8.5 18.5"
-          stroke={inverted ? "#09090B" : "#FFFFFF"}
+          stroke={inverted ? "#030712" : "#FFFFFF"}
           strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -35,7 +35,7 @@ export function CarrowLogo({
         />
         <path
           d="M14 9.5L18.5 14L14 18.5"
-          stroke={inverted ? "#09090B" : "#FFFFFF"}
+          stroke={inverted ? "#030712" : "#FFFFFF"}
           strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -43,8 +43,8 @@ export function CarrowLogo({
       </svg>
       {withWordmark && (
         <span
-          className={`text-[15px] font-semibold tracking-[-0.03em] ${
-            inverted ? "text-white" : "text-zinc-950"
+          className={`text-[15px] leading-none font-semibold tracking-[-0.03em] ${
+            inverted ? "text-white" : "text-ink"
           }`}
         >
           Carrow

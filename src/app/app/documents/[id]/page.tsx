@@ -1,18 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, RefreshCw } from "lucide-react";
+import { StatusBadge, formatDateTime, humanizeLabel } from "@/components/status-badge";
 import {
-  ArrowLeft,
-  CheckCircle2,
-  RefreshCw,
-  AlertTriangle,
-  ExternalLink,
-  Copy,
-  Save,
-} from "lucide-react";
-import { StatusBadge, formatDateTime } from "@/components/status-badge";
+  AlertBanner,
+  BackLink,
+  Confidence,
+  EmptyState,
+  PageSkeleton,
+  Panel,
+  Segmented,
+} from "@/components/ui";
 import type { BoundingBox, ExtractedFieldRecord, SecurityFlag } from "@/lib/types";
 
 interface DocDetail {
@@ -64,7 +65,11 @@ export default function DocumentViewerPage() {
   const [data, setData] = useState<DocDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [activePage, setActivePage] = useState(1);
-  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
+  // Facts on the case page deep-link here with ?field=, so the citation opens selected
+  const linkedField = useSearchParams().get("field");
+  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(linkedField);
+  const [hoverFieldId, setHoverFieldId] = useState<string | null>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
   const [rightTab, setRightTab] = useState<"fields" | "ocr">("fields");
   const [editing, setEditing] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<string | null>(null);
@@ -87,11 +92,31 @@ export default function DocumentViewerPage() {
     load();
   }, [load]);
 
+  const ready = data !== null;
+  useEffect(() => {
+    if (!ready || !linkedField) return;
+    const f = data?.fields.find((x) => x.id === linkedField);
+    if (f?.bbox_json) setActivePage(f.page_number);
+    document.getElementById(`field-${linkedField}`)?.scrollIntoView({ block: "nearest" });
+    // Run once per deep link, not after every save
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, linkedField]);
+
   if (loading) {
-    return <div className="py-20 text-center text-[13px] text-zinc-500">Loading document…</div>;
+    return <PageSkeleton rows={6} />;
   }
   if (!data) {
-    return <div className="py-20 text-center text-[13px] text-zinc-500">Document not found.</div>;
+    return (
+      <EmptyState
+        title="Document not found"
+        description="It may belong to another workspace, or the link may be incomplete."
+        action={
+          <Link href="/app/inbox" className="btn btn-primary">
+            Back to Inbox
+          </Link>
+        }
+      />
+    );
   }
 
   const { document: doc, pages, fields, linkedCase, duplicateDoc, availableCases } = data;
@@ -173,224 +198,215 @@ export default function DocumentViewerPage() {
     }
   }
 
+  /** Select from the field list: turn to the page and bring the mark into view. */
+  function selectField(f: ExtractedFieldRecord) {
+    setSelectedFieldId(f.id);
+    if (!f.bbox_json) return;
+    setActivePage(f.page_number);
+    const target = pages.find((p) => p.page_number === f.page_number);
+    const viewer = viewerRef.current;
+    const img = viewer?.querySelector("img");
+    if (!viewer || !img || !target) return;
+    const box = JSON.parse(f.bbox_json) as BoundingBox;
+    const y = (box.y / target.height_px) * img.clientHeight;
+    const visible = y > viewer.scrollTop + 40 && y < viewer.scrollTop + viewer.clientHeight - 60;
+    if (!visible) viewer.scrollTo({ top: Math.max(0, y - 140), behavior: "smooth" });
+  }
+
+  /** Select from the scan: reveal the matching field. */
+  function selectMark(f: ExtractedFieldRecord) {
+    setSelectedFieldId(f.id);
+    setRightTab("fields");
+    requestAnimationFrame(() =>
+      document.getElementById(`field-${f.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href="/app/inbox"
-            className="p-1.5 rounded-md border border-zinc-200 hover:bg-zinc-50 text-zinc-600"
-            aria-label="Back to inbox"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-[18px] font-semibold tracking-[-0.02em] truncate max-w-[420px]">
-                {doc.filename}
-              </h1>
-              <StatusBadge value={doc.status} />
-              <span className="font-mono-data text-[11px] text-zinc-500">
-                {Math.round(doc.overall_confidence * 100)}% conf · {doc.pipeline_version}
-              </span>
-            </div>
-            <div className="text-[11.5px] text-zinc-500 font-mono-data truncate">
-              SHA-256 {doc.sha256_hash.slice(0, 16)}… · {doc.channel} ·{" "}
-              {formatDateTime(doc.created_at)}
-            </div>
+    <div className="space-y-6">
+      <BackLink href="/app/inbox" label="Inbox" />
+
+      <div className="!-mt-2 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3 flex-wrap">
+            <StatusBadge value={doc.status} />
+            <Confidence value={doc.overall_confidence} />
+          </div>
+          <h1 className="page-title mt-2.5 break-all">{doc.filename}</h1>
+          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] text-muted tabular-nums">
+            <span>{humanizeLabel(doc.channel)}</span>
+            <span>{formatDateTime(doc.created_at)}</span>
+            <span className="font-mono-data text-[12px] leading-[20px]" title={doc.sha256_hash}>
+              SHA-256 {doc.sha256_hash.slice(0, 16)}…
+            </span>
+            {doc.pipeline_version && (
+              <span className="font-mono-data text-[12px] leading-[20px]">{doc.pipeline_version}</span>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <a
-            href={`/api/documents/${doc.id}/file`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12px] text-zinc-700 hover:bg-zinc-50"
-          >
-            Original file <ExternalLink className="w-3 h-3" />
+        <div className="flex items-center gap-2 flex-wrap max-sm:w-full">
+          <a href={`/api/documents/${doc.id}/file`} target="_blank" rel="noreferrer" className="btn btn-secondary">
+            Original <ExternalLink className="w-3.5 h-3.5 text-muted" />
           </a>
-          <button
-            disabled={busy}
-            onClick={() => reprocess("carrow_hybrid")}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12px] text-zinc-700 hover:bg-zinc-50 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className="w-3 h-3" /> Re-extract
+          <button disabled={busy} onClick={() => reprocess("carrow_hybrid")} className="btn btn-secondary">
+            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} /> Re-extract
           </button>
           <button
             disabled={busy || doc.status === "verified"}
             onClick={verifyDoc}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-950 text-white text-[12px] font-medium hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+            className="btn btn-primary max-sm:w-full"
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
+            <Check className="w-3.5 h-3.5" strokeWidth={2.4} />
             {doc.status === "verified" ? "Verified" : "Mark verified"}
           </button>
         </div>
       </div>
 
-      {/* Banners */}
       {flags.length > 0 && (
-        <div className="p-3.5 rounded-lg border border-rose-200 bg-rose-50 space-y-1.5">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-rose-800">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            Security Quarantine — Untrusted Document Content Flagged
+        <section role="alert" className="panel overflow-hidden !border-rose-200">
+          <h2 className="px-5 py-3.5 panel-title text-rose-800 bg-rose-50/60 border-b border-rose-200">
+            Held in security quarantine: untrusted content flagged
+          </h2>
+          <div className="divide-y divide-line">
+            {flags.map((f, idx) => (
+              <div key={idx} className="px-5 py-3.5 text-[13.5px] leading-[1.55]">
+                {f.message}
+                <blockquote className="mt-1.5 pl-3 border-l-2 border-rose-300 text-[13px] text-ink-soft break-words">
+                  “{f.evidence}”
+                </blockquote>
+                <div className="mt-1.5 font-mono-data text-[12px] text-muted">{f.code}</div>
+              </div>
+            ))}
           </div>
-          {flags.map((f, idx) => (
-            <div key={idx} className="text-[12px] text-rose-700">
-              <strong className="font-mono-data">[{f.code}]</strong> {f.message}{" "}
-              <span className="font-mono-data bg-rose-100 px-1 rounded">
-                &ldquo;{f.evidence}&rdquo;
-              </span>
-            </div>
-          ))}
-        </div>
+        </section>
       )}
 
       {duplicateDoc && (
-        <div className="p-3 rounded-lg border border-zinc-200 bg-zinc-50 flex items-center gap-2 text-[12.5px] text-zinc-700">
-          <Copy className="w-4 h-4 text-zinc-500 shrink-0" />
+        <AlertBanner tone="info">
           Exact SHA-256 duplicate of{" "}
-          <Link
-            href={`/app/documents/${duplicateDoc.id}`}
-            className="font-medium text-blue-700 underline underline-offset-2"
-          >
+          <Link href={`/app/documents/${duplicateDoc.id}`} className="text-link">
             {duplicateDoc.filename}
           </Link>
-        </div>
+        </AlertBanner>
       )}
-
       {warnings.map((w, i) => (
-        <div
-          key={i}
-          className="p-2.5 rounded-md border border-amber-200 bg-amber-50 text-[12px] text-amber-800"
-        >
-          {w}
-        </div>
+        <AlertBanner key={i} tone="warning">{w}</AlertBanner>
       ))}
+      {msg && <AlertBanner tone="success">{msg}</AlertBanner>}
+      {err && <AlertBanner tone="error">{err}</AlertBanner>}
 
-      {msg && (
-        <div className="p-2.5 rounded-md border border-emerald-200 bg-emerald-50 text-[12.5px] text-emerald-800">
-          {msg}
-        </div>
-      )}
-      {err && (
-        <div className="p-2.5 rounded-md border border-rose-200 bg-rose-50 text-[12.5px] text-rose-700">
-          {err}
-        </div>
-      )}
-
-      {/* Split-Screen Review */}
-      <div className="grid lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Scan + SVG BBox overlays */}
-        <div className="lg:col-span-7 rounded-lg border border-zinc-200 bg-zinc-50 overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-zinc-200 bg-white flex items-center justify-between text-[12px]">
-            <div className="font-medium text-zinc-800">
-              Original Scan & Evidence Overlay
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Scan with evidence marks */}
+        <div className="min-w-0 lg:col-span-7 lg:sticky lg:top-6 panel overflow-hidden">
+          <div className="h-12 pl-5 pr-3 border-b border-line flex items-center justify-between gap-3">
+            <h2 className="panel-title">Original scan</h2>
             {pages.length > 1 && (
-              <div className="flex items-center gap-1.5 font-mono-data">
+              <div className="flex items-center gap-1 text-[13px] tabular-nums">
                 <button
                   onClick={() => setActivePage((p) => Math.max(1, p - 1))}
-                  className="px-2 py-0.5 border border-zinc-200 rounded bg-white cursor-pointer"
+                  disabled={activePage <= 1}
+                  aria-label="Previous page"
+                  className="btn btn-ghost btn-icon w-8 h-8"
                 >
-                  Prev
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="text-zinc-600">
-                  {activePage}/{pages.length}
+                <span className="text-muted">
+                  {activePage} of {pages.length}
                 </span>
                 <button
-                  onClick={() =>
-                    setActivePage((p) => Math.min(pages.length, p + 1))
-                  }
-                  className="px-2 py-0.5 border border-zinc-200 rounded bg-white cursor-pointer"
+                  onClick={() => setActivePage((p) => Math.min(pages.length, p + 1))}
+                  disabled={activePage >= pages.length}
+                  aria-label="Next page"
+                  className="btn btn-ghost btn-icon w-8 h-8"
                 >
-                  Next
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
             )}
           </div>
 
-          <div className="p-4 flex justify-center overflow-auto max-h-[760px]">
+          <div
+            ref={viewerRef}
+            className="relative p-3 sm:p-6 bg-surface overflow-auto max-h-[70vh] lg:max-h-[calc(100vh-108px)]"
+          >
             {page && page.has_image ? (
-              <div className="relative inline-block border border-zinc-200 bg-white shadow-xs max-w-full">
+              // Sized by the image itself, so marks share the scan's exact box
+              <div className="relative w-full max-w-[820px] mx-auto bg-white shadow-float">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`/api/documents/${doc.id}/pages/${page.page_number}`}
                   alt={`Page ${page.page_number} of ${doc.filename}`}
-                  className="block max-w-full h-auto"
+                  width={page.width_px}
+                  height={page.height_px}
+                  className="block w-full h-auto"
                 />
                 <svg
                   viewBox={`0 0 ${page.width_px} ${page.height_px}`}
-                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full"
+                  role="group"
+                  aria-label="Evidence marks"
                 >
                   {pageFields.map((f) => {
                     const b = JSON.parse(f.bbox_json!) as BoundingBox;
                     const active = selectedFieldId === f.id;
-                    const stroke = active
-                      ? "#2563EB"
-                      : f.confidence >= 0.72
-                        ? "#059669"
-                        : "#D97706";
-                    const fill = active
-                      ? "rgba(37,99,235,0.22)"
-                      : f.confidence >= 0.72
-                        ? "rgba(5,150,105,0.08)"
-                        : "rgba(217,119,6,0.12)";
+                    const lit = active || hoverFieldId === f.id;
+                    const low = f.confidence < 0.72;
+                    const pad = active ? 12 : 7;
+                    const [x, y, w, h] = [b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2];
+                    const t = Math.min(16, h / 2.4);
+                    const color = low ? "#D97706" : lit ? "#3B6187" : "#8FB0D2";
                     return (
-                      <rect
+                      <g
                         key={f.id}
-                        x={b.x - 4}
-                        y={b.y - 3}
-                        width={b.w + 8}
-                        height={b.h + 6}
-                        rx={4}
-                        fill={fill}
-                        stroke={stroke}
-                        strokeWidth={active ? 4 : 2}
-                      />
+                        onClick={() => selectMark(f)}
+                        onMouseEnter={() => setHoverFieldId(f.id)}
+                        onMouseLeave={() => setHoverFieldId(null)}
+                        className="cursor-pointer"
+                      >
+                        <title>{f.field_label}</title>
+                        <rect x={x} y={y} width={w} height={h} fill={color} fillOpacity={active ? 0.26 : lit ? 0.22 : 0.16} />
+                        <path
+                          d={`M${x} ${y + t}V${y}H${x + t} M${x + w - t} ${y}H${x + w}V${y + t} M${x + w} ${y + h - t}V${y + h}H${x + w - t} M${x + t} ${y + h}H${x}V${y + h - t}`}
+                          fill="none"
+                          stroke={color}
+                          strokeWidth={active ? 5 : 3}
+                        />
+                      </g>
                     );
                   })}
                 </svg>
               </div>
             ) : (
-              <div className="w-full p-5 rounded-md border border-zinc-200 bg-white font-mono-data text-[12px] whitespace-pre-wrap text-zinc-700 leading-relaxed">
+              <div className="w-full p-5 sm:p-7 bg-white shadow-float font-mono-data text-[13px] whitespace-pre-wrap break-words leading-[1.7]">
                 {page?.ocr_text || doc.ocr_text || "No readable text extracted."}
               </div>
             )}
           </div>
         </div>
 
-        {/* Right: Structured Fields & Case Link */}
-        <div className="lg:col-span-5 space-y-4">
-          {/* Linked Case Card */}
-          <div className="p-4 rounded-lg border border-zinc-200 bg-white">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
-              Linked Case
-            </div>
+        <div className="min-w-0 lg:col-span-5 space-y-6">
+          <Panel title="Linked case">
             {linkedCase ? (
-              <div className="flex items-center justify-between gap-2">
+              <Link href={`/app/cases/${linkedCase.id}`} className="group flex items-start justify-between gap-4 rounded">
                 <div className="min-w-0">
-                  <Link
-                    href={`/app/cases/${linkedCase.id}`}
-                    className="font-mono-data text-[12px] font-medium text-blue-700 hover:underline"
-                  >
-                    {linkedCase.case_number}
-                  </Link>
-                  <div className="text-[13px] text-zinc-900 truncate">
+                  <div className="text-[14px] font-medium leading-[1.4] tracking-[-0.01em] break-words group-hover:underline underline-offset-4 decoration-line-strong">
                     {linkedCase.title}
                   </div>
-                  <div className="text-[11.5px] text-zinc-500">
+                  <div className="mt-1 flex gap-3 text-[12.5px] text-muted">
+                    <span className="font-mono-data text-[12px]">{linkedCase.case_number}</span>
                     {linkedCase.department}
                   </div>
                 </div>
                 <StatusBadge value={linkedCase.status} />
-              </div>
+              </Link>
             ) : (
               <select
                 onChange={(e) => linkCase(e.target.value)}
                 defaultValue=""
-                className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12.5px]"
+                aria-label="Assign to existing case"
+                className="field w-full"
               >
                 <option value="">Assign to existing case…</option>
                 {availableCases.map((c) => (
@@ -400,115 +416,91 @@ export default function DocumentViewerPage() {
                 ))}
               </select>
             )}
-          </div>
+          </Panel>
 
-          {/* Fields / OCR Tabs */}
-          <div className="rounded-lg border border-zinc-200 bg-white overflow-hidden">
-            <div className="flex border-b border-zinc-200 bg-zinc-50">
-              <button
-                onClick={() => setRightTab("fields")}
-                className={`flex-1 py-2.5 text-[12.5px] font-medium cursor-pointer ${
-                  rightTab === "fields"
-                    ? "bg-white text-zinc-950 border-b-2 border-zinc-950"
-                    : "text-zinc-500 hover:text-zinc-800"
-                }`}
-              >
-                Extracted Fields ({fields.length})
-              </button>
-              <button
-                onClick={() => setRightTab("ocr")}
-                className={`flex-1 py-2.5 text-[12.5px] font-medium cursor-pointer ${
-                  rightTab === "ocr"
-                    ? "bg-white text-zinc-950 border-b-2 border-zinc-950"
-                    : "text-zinc-500 hover:text-zinc-800"
-                }`}
-              >
-                Raw OCR Text
-              </button>
+          <section className="panel overflow-hidden">
+            <div className="px-4 py-3 border-b border-line">
+              <Segmented
+                label="Extraction view"
+                value={rightTab}
+                onChange={setRightTab}
+                options={[
+                  { value: "fields", label: `Extracted fields (${fields.length})` },
+                  { value: "ocr", label: "Raw OCR text" },
+                ]}
+              />
             </div>
 
             {rightTab === "fields" ? (
-              <div className="divide-y divide-zinc-200 max-h-[580px] overflow-y-auto">
+              <div className="divide-y divide-line">
                 {fields.map((f) => {
-                  const hasBbox = Boolean(f.bbox_json);
                   const isSel = selectedFieldId === f.id;
+                  const dirty = (editing[f.id] ?? "") !== (f.field_value ?? "");
                   return (
-                    <div
+                    <form
                       key={f.id}
-                      onClick={() => {
-                        setSelectedFieldId(f.id);
-                        if (hasBbox) setActivePage(f.page_number);
+                      id={`field-${f.id}`}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        saveField(f.id);
                       }}
-                      className={`p-3.5 transition-colors cursor-pointer ${
-                        isSel ? "bg-blue-50/50" : "hover:bg-zinc-50"
+                      onClick={() => selectField(f)}
+                      onMouseEnter={() => setHoverFieldId(f.id)}
+                      onMouseLeave={() => setHoverFieldId(null)}
+                      className={`relative px-5 py-4 transition-colors cursor-pointer scroll-my-6 ${
+                        isSel ? "bg-steel-soft/70" : "hover:bg-surface"
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[11.5px] font-medium text-zinc-600">
+                      {isSel && <span className="absolute left-0 inset-y-0 w-[3px] bg-steel" aria-hidden="true" />}
+                      <div className="flex items-center justify-between gap-3">
+                        <label htmlFor={`in-${f.id}`} className="text-[13px] font-medium text-ink-soft">
                           {f.field_label}
-                        </span>
-                        <div className="flex items-center gap-1.5 font-mono-data text-[10.5px]">
-                          {f.human_corrected === 1 && (
-                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                              edited
-                            </span>
-                          )}
-                          {hasBbox && (
-                            <span className="text-zinc-400">p.{f.page_number}</span>
-                          )}
-                          <span
-                            className={
-                              f.confidence >= 0.72
-                                ? "text-emerald-700"
-                                : f.confidence > 0
-                                  ? "text-amber-700"
-                                  : "text-zinc-400"
-                            }
-                          >
-                            {Math.round(f.confidence * 100)}%
-                          </span>
+                        </label>
+                        <div className="flex items-center gap-3 text-[12px] text-muted">
+                          {f.human_corrected === 1 && <span className="text-steel-ink font-medium">Edited</span>}
+                          {f.bbox_json && <span className="tabular-nums">Page {f.page_number}</span>}
+                          {f.confidence > 0 ? <Confidence value={f.confidence} /> : <span>Not found</span>}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="mt-2 flex items-center gap-2">
                         <input
+                          id={`in-${f.id}`}
                           value={editing[f.id] ?? ""}
                           placeholder="Not present in document"
-                          onClick={(e) => e.stopPropagation()}
+                          onFocus={() => selectField(f)}
                           onChange={(e) =>
                             setEditing((prev) => ({
                               ...prev,
                               [f.id]: e.target.value,
                             }))
                           }
-                          className="flex-1 px-2.5 py-1.5 rounded-md border border-zinc-200 text-[12.5px] font-mono-data bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                          className="field flex-1 min-w-0 !text-[14px]"
                         />
                         <button
-                          title="Save correction"
-                          aria-label={`Save ${f.field_label}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            saveField(f.id);
-                          }}
-                          className="p-1.5 rounded-md border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                          type="submit"
+                          title={dirty ? "Save correction" : "Confirm this value"}
+                          aria-label={`${dirty ? "Save" : "Confirm"} ${f.field_label}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className={`btn ${dirty ? "btn-primary" : "btn-secondary btn-icon"}`}
                         >
-                          <Save className="w-3.5 h-3.5" />
+                          {dirty ? "Save" : <Check className="w-3.5 h-3.5 text-muted" />}
                         </button>
                       </div>
                       {f.normalized_value && f.normalized_value !== f.field_value && (
-                        <div className="mt-1 text-[11px] font-mono-data text-zinc-400">
-                          normalized: {f.normalized_value}
+                        <div className="mt-1.5 text-[12px] text-muted">
+                          Stored as <span className="font-mono-data">{f.normalized_value}</span>
                         </div>
                       )}
-                    </div>
+                    </form>
                   );
                 })}
               </div>
             ) : (
-              <div className="p-4 max-h-[580px] overflow-y-auto font-mono-data text-[11.5px] whitespace-pre-wrap text-zinc-700 leading-relaxed">
+              <div className="p-5 max-h-[640px] overflow-y-auto font-mono-data text-[12.5px] whitespace-pre-wrap break-words leading-[1.7] text-ink-soft">
                 {doc.ocr_text || "No text extracted."}
               </div>
             )}
-          </div>
+          </section>
         </div>
       </div>
     </div>

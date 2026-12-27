@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CarrowLogo } from "./logo";
 import { CommandPalette } from "./command-palette";
+import { humanizeLabel } from "./status-badge";
 import type { SessionUser } from "@/lib/types";
 
 const PRIMARY_NAV = [
@@ -29,7 +30,7 @@ const PRIMARY_NAV = [
 
 const WORKSPACE_NAV = [
   { href: "/app/analytics", label: "Reports", icon: BarChart3 },
-  { href: "/app/audit", label: "Audit Trail", icon: FileSearch },
+  { href: "/app/audit", label: "Audit trail", icon: FileSearch },
   { href: "/app/settings", label: "Settings", icon: Settings },
 ];
 
@@ -56,121 +57,109 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onEsc);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onEsc);
+      document.body.style.overflow = "";
+    };
+  }, [mobileNavOpen]);
+
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
   }
 
+  const navLink = (item: (typeof PRIMARY_NAV)[number] | (typeof WORKSPACE_NAV)[number]) => {
+    const exact = "exact" in item && item.exact;
+    const active = exact ? pathname === item.href : pathname.startsWith(item.href);
+    const Icon = item.icon;
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setMobileNavOpen(false)}
+        aria-current={active ? "page" : undefined}
+        className={`group flex items-center gap-3 h-9 px-3 rounded-[10px] text-[13.5px] tracking-[-0.008em] border transition-colors ${
+          active
+            ? "bg-white border-line text-ink font-medium shadow-panel"
+            : "border-transparent text-muted hover:text-ink hover:bg-black/[0.03]"
+        }`}
+      >
+        <Icon
+          className={`w-4 h-4 shrink-0 transition-colors ${active ? "text-ink" : "text-muted group-hover:text-ink"}`}
+          strokeWidth={active ? 2 : 1.7}
+        />
+        {item.label}
+      </Link>
+    );
+  };
+
   const sidebarContent = (
     <>
-      <div className="h-14 px-4 flex items-center justify-between border-b border-[#E5E7EB]">
-        <Link href="/app" className="focus:outline-none" onClick={() => setMobileNavOpen(false)}>
+      <div className="h-[60px] pl-5 pr-3 flex items-center justify-between shrink-0">
+        <Link href="/app" className="rounded-md" aria-label="Carrow, Today" onClick={() => setMobileNavOpen(false)}>
           <CarrowLogo size={22} />
         </Link>
         <button
           onClick={() => setMobileNavOpen(false)}
-          className="md:hidden p-1 rounded text-[#6B7280]"
+          className="md:hidden btn btn-ghost btn-icon"
           aria-label="Close navigation"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="px-3 pt-3 pb-2 space-y-2">
-        <div className="px-3 py-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC]">
-          <div
-            className="text-[12.5px] font-medium text-[#030712] leading-snug line-clamp-2"
-            title={user.orgName}
-          >
-            {user.orgName}
-          </div>
-          <div className="font-mono-data text-[10.5px] text-[#6B7280] uppercase tracking-wider mt-0.5">
-            {user.role}
-          </div>
-        </div>
-
+      <div className="px-3 pb-3">
         <button
-          onClick={() => setPaletteOpen(true)}
-          className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-full border border-[#E5E7EB] bg-white text-[12px] text-[#6B7280] hover:border-[#030712]/30 hover:text-[#030712] transition-colors cursor-pointer"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setPaletteOpen(true);
+          }}
+          className="w-full flex items-center justify-between gap-2 h-9 pl-3 pr-2 rounded-[10px] border border-line bg-white text-[13px] text-muted hover:border-line-strong hover:text-ink transition-colors"
         >
-          <span className="inline-flex items-center gap-1.5">
-            <Search className="w-3.5 h-3.5" /> Search…
+          <span className="inline-flex items-center gap-3">
+            <Search className="w-4 h-4" strokeWidth={1.7} /> Search
           </span>
-          <kbd className="font-mono-data text-[10px] px-1.5 py-0.5 rounded-full bg-[#F8FAFC] border border-[#E5E7EB] text-[#6B7280]">
+          <kbd className="font-mono-data text-[11px] px-1.5 h-5 grid place-items-center rounded-md bg-surface border border-line">
             ⌘K
           </kbd>
         </button>
       </div>
 
-      <nav className="flex-1 px-2.5 py-2 space-y-4 overflow-y-auto" aria-label="Workspace">
-        <div className="space-y-0.5">
-          {PRIMARY_NAV.map((item) => {
-            const active = item.exact
-              ? pathname === item.href
-              : pathname.startsWith(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-full text-[13px] transition-colors ${
-                  active
-                    ? "bg-[#000000] text-white font-medium"
-                    : "text-[#171C33]/75 hover:text-[#030712] hover:bg-[#F8FAFC]"
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" strokeWidth={1.8} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-
-        <div className="space-y-0.5 pt-3 border-t border-[#E5E7EB]">
-          <div className="px-3 pb-1 font-mono-data text-[10px] font-medium uppercase tracking-[0.08em] text-[#6B7280]">
-            Workspace
-          </div>
-          {WORKSPACE_NAV.map((item) => {
-            const active = pathname.startsWith(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full text-[12.5px] transition-colors ${
-                  active
-                    ? "bg-[#EBF3FA] text-[#030712] font-medium"
-                    : "text-[#6B7280] hover:text-[#030712] hover:bg-[#F8FAFC]"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+      <nav className="flex-1 px-3 py-1 overflow-y-auto" aria-label="Workspace">
+        <div className="space-y-0.5">{PRIMARY_NAV.map(navLink)}</div>
+        <div className="mt-4 pt-4 border-t border-line space-y-0.5">
+          {WORKSPACE_NAV.map(navLink)}
         </div>
       </nav>
 
-      <div className="p-3 border-t border-[#E5E7EB]">
-        <div className="flex items-center justify-between gap-2 px-1">
+      <div className="m-3 p-3 rounded-xl border border-line bg-white shrink-0">
+        <div className="text-[12.5px] font-medium leading-snug line-clamp-2" title={user.orgName}>
+          {user.orgName}
+        </div>
+        <div className="mt-2.5 pt-2.5 border-t border-line flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[12.5px] font-medium text-[#030712] truncate">
-              {user.name}
+            <div className="text-[12.5px] truncate" title={user.name}>
+              {user.name.replace(/\s*\(.*\)$/, "")}
             </div>
-            <div className="text-[11px] text-[#6B7280] truncate">
-              {user.email}
+            <div className="text-[11.5px] text-muted truncate" title={user.email}>
+              {humanizeLabel(user.role)}
             </div>
           </div>
           <button
             onClick={handleLogout}
             title="Sign out"
             aria-label="Sign out"
-            className="p-1.5 rounded-full text-[#6B7280] hover:text-[#030712] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+            className="btn btn-ghost btn-icon w-8 h-8 shrink-0"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4" strokeWidth={1.7} />
           </button>
         </div>
       </div>
@@ -178,34 +167,35 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#F8FAFC]/50 text-[#030712]">
-      {/* Mobile Header */}
-      <header className="md:hidden h-13 px-4 border-b border-[#E5E7EB] flex items-center justify-between bg-white/90 backdrop-blur sticky top-0 z-30">
+    <div className="min-h-screen flex flex-col md:flex-row bg-white text-ink">
+      <header className="md:hidden h-14 px-3 border-b border-line flex items-center justify-between bg-white/90 backdrop-blur-lg sticky top-0 z-30">
         <button
           onClick={() => setMobileNavOpen(true)}
           aria-label="Open navigation"
-          className="p-1.5 rounded-full border border-[#E5E7EB] text-[#171C33]"
+          className="btn btn-ghost btn-icon w-10 h-10 text-ink"
         >
-          <Menu className="w-4 h-4" />
+          <Menu className="w-[18px] h-[18px]" />
         </button>
-        <CarrowLogo size={20} />
+        <CarrowLogo size={21} />
         <button
           onClick={() => setPaletteOpen(true)}
           aria-label="Open search"
-          className="p-1.5 rounded-full border border-[#E5E7EB] text-[#171C33]"
+          className="btn btn-ghost btn-icon w-10 h-10 text-ink"
         >
-          <Search className="w-4 h-4" />
+          <Search className="w-[18px] h-[18px]" />
         </button>
       </header>
 
-      {/* Mobile Drawer */}
       {mobileNavOpen && (
         <div
-          className="md:hidden fixed inset-0 z-40 bg-[#030712]/35 backdrop-blur-[2px] flex"
+          className="md:hidden fixed inset-0 z-40 bg-ink/40 animate-fade"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
-            className="w-[260px] bg-white h-full flex flex-col shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+            className="w-[284px] max-w-[84vw] bg-surface h-full flex flex-col shadow-float animate-drawer"
             onClick={(e) => e.stopPropagation()}
           >
             {sidebarContent}
@@ -213,13 +203,12 @@ export function AppShell({
         </div>
       )}
 
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-[244px] shrink-0 border-r border-[#E5E7EB] bg-white flex-col sticky top-0 h-screen">
+      <aside className="hidden md:flex w-[248px] shrink-0 border-r border-line bg-surface flex-col sticky top-0 h-screen">
         {sidebarContent}
       </aside>
 
-      <main className="flex-1 min-w-0 bg-[#F8FAFC]/40">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-7 py-6 animate-subtle">
+      <main className="flex-1 min-w-0">
+        <div className="max-w-[1240px] mx-auto px-4 sm:px-8 lg:px-10 pt-7 sm:pt-9 pb-20">
           {children}
         </div>
       </main>

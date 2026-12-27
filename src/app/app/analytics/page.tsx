@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import { humanizeLabel, formatDurationHours } from "@/components/status-badge";
-import { PageSkeleton } from "@/components/ui";
+import { PageHeader, PageSkeleton, Panel } from "@/components/ui";
 
 interface Bucket {
   label: string;
@@ -41,42 +41,32 @@ interface AnalyticsPayload {
   };
 }
 
-function BarCard({
-  title,
-  rows,
-  barColor = "bg-stone-900",
-}: {
-  title: string;
-  rows: Bucket[];
-  barColor?: string;
-}) {
+/** One hue: length carries the comparison, the label carries the meaning. */
+function BarPanel({ title, rows }: { title: string; rows: Bucket[] }) {
   const max = Math.max(1, ...rows.map((r) => Number(r.count)));
   return (
-    <div className="p-4 rounded-xl border border-stone-200 bg-white">
-      <div className="text-[13px] font-semibold text-stone-900 mb-3">{title}</div>
+    <Panel title={title}>
       {rows.length === 0 ? (
-        <div className="text-[12.5px] text-stone-500">No data recorded yet.</div>
+        <p className="text-[13px] text-muted">No data recorded yet.</p>
       ) : (
-        <div className="space-y-2.5">
+        <ul className="space-y-3 pt-1">
           {rows.map((r) => (
-            <div key={r.label}>
-              <div className="flex justify-between text-[12px] mb-1">
-                <span className="text-stone-700">{humanizeLabel(r.label)}</span>
-                <span className="font-mono-data text-stone-900 font-medium">
-                  {r.count}
-                </span>
+            <li key={r.label}>
+              <div className="flex justify-between gap-4 text-[13px] mb-1.5">
+                <span className="min-w-0 truncate">{humanizeLabel(r.label)}</span>
+                <span className="font-medium tabular-nums">{r.count}</span>
               </div>
-              <div className="h-2 rounded-full bg-stone-100 overflow-hidden">
+              <div className="h-[6px] rounded-full bg-steel-soft overflow-hidden" aria-hidden="true">
                 <div
-                  className={`h-full rounded-full ${barColor}`}
+                  className="h-full rounded-full bg-steel animate-grow origin-left"
                   style={{ width: `${(Number(r.count) / max) * 100}%` }}
                 />
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -100,7 +90,7 @@ export default function AnalyticsPage() {
 
   const businessMetrics = [
     ["Documents received", String(k.totalDocs)],
-    ["On-time SLA rate", `${k.slaComplianceRate ?? 100}%`],
+    ["On-time SLA rate", k.slaComplianceRate === undefined ? "—" : `${k.slaComplianceRate}%`],
     ["Cases closed with proof", String(k.closedCases)],
     ["Avg resolution time", formatDurationHours(k.avgCompletionHours)],
     ["External uploads received", String(k.completedTaskLinks ?? 0)],
@@ -111,52 +101,40 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-stone-950">
-            ROI &amp; Analytics
-          </h1>
-          <p className="text-[13px] text-stone-500 mt-0.5">
-            Live operational performance and estimated time saved across your portfolio.
-          </p>
-        </div>
-        <button
-          onClick={() => window.print()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[12.5px] font-medium text-stone-700 hover:bg-stone-50 cursor-pointer"
-        >
-          <Printer className="w-3.5 h-3.5" /> Print ROI Report
-        </button>
-      </div>
+      <PageHeader
+        title="Reports"
+        description="Operational performance across your portfolio, and the time it may be saving."
+        actions={
+          <button onClick={() => window.print()} className="btn btn-secondary">
+            <Printer className="w-3.5 h-3.5" /> Print report
+          </button>
+        }
+      />
 
-      {/* Measured Business Actuals (clean 4x2 grid) */}
-      <div className="space-y-2">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-          Measured Performance
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <Panel flush title="Measured performance">
+        <dl className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-line">
           {businessMetrics.map(([label, value]) => (
-            <div key={label} className="p-4 rounded-xl border border-stone-200 bg-white">
-              <div className="text-[12px] text-stone-500">{label}</div>
-              <div className="mt-1.5 text-[22px] font-semibold font-mono-data text-stone-950">
+            <div key={label} className="bg-white px-5 py-4.5 flex flex-col">
+              <dt className="text-[13px] leading-[1.4] text-muted">{label}</dt>
+              <dd className="mt-auto pt-2 text-[26px] leading-none font-semibold tracking-[-0.04em] tabular-nums">
                 {value}
-              </div>
+              </dd>
             </div>
           ))}
-        </div>
-      </div>
+        </dl>
+      </Panel>
 
-      {/* Estimated Time & Cost Savings */}
-      <div className="p-5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-              Estimated Operating Savings
-            </div>
-            <p className="text-[12px] text-emerald-900/80 mt-0.5">
-              Modeled at 12 min saved per document processed and 20 min (3 follow-ups) per completed TaskLink.
+      {/* Dashed like every other suggestion in the product: modeled, not measured */}
+      <section className="rounded-[var(--radius-panel)] border border-dashed border-steel bg-steel-soft/45 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <div className="min-w-0 flex-1 basis-[280px] max-w-[560px]">
+            <h2 className="panel-title">Estimated savings</h2>
+            <p className="mt-1 text-[13px] leading-[1.55] text-steel-ink">
+              A model, not a measurement: 12 minutes per document processed and 20 minutes (3
+              follow-ups) per completed TaskLink.
             </p>
           </div>
-          <label className="text-[12px] text-emerald-900 flex items-center gap-2">
+          <label className="text-[13px] text-ink-soft flex items-center gap-2.5">
             Staff hourly rate ($)
             <input
               type="number"
@@ -164,67 +142,47 @@ export default function AnalyticsPage() {
               max={250}
               value={hourlyRate}
               onChange={(e) => setHourlyRate(Math.max(15, Number(e.target.value) || 45))}
-              className="w-20 px-2 py-1 rounded-md border border-emerald-300 bg-white font-mono-data text-stone-900"
+              className="field w-[84px] tabular-nums"
             />
           </label>
         </div>
+        <dl className="mt-5 grid sm:grid-cols-3 gap-x-8 gap-y-4">
+          {[
+            ["Staff hours saved", `${estHours} hrs`],
+            ["Follow-up emails avoided", String(k.estimatedFollowUpsAvoided ?? 0)],
+            ["Operating cost saved", `$${estSavingsUsd.toLocaleString()}`],
+          ].map(([label, value]) => (
+            <div key={label} className="pt-3 border-t border-steel/50">
+              <dt className="text-[13px] text-muted">{label} (est.)</dt>
+              <dd className="mt-1.5 text-[26px] leading-none font-semibold tracking-[-0.04em] tabular-nums">
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
-        <div className="grid sm:grid-cols-3 gap-3">
-          <div className="p-3.5 rounded-lg border border-emerald-200 bg-white">
-            <div className="text-[11.5px] text-stone-500">Est. staff hours saved</div>
-            <div className="mt-1 text-[22px] font-semibold font-mono-data text-stone-950">
-              {estHours} hrs
-            </div>
-          </div>
-          <div className="p-3.5 rounded-lg border border-emerald-200 bg-white">
-            <div className="text-[11.5px] text-stone-500">Est. follow-up emails avoided</div>
-            <div className="mt-1 text-[22px] font-semibold font-mono-data text-stone-950">
-              {k.estimatedFollowUpsAvoided ?? 0}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-lg border border-emerald-200 bg-white">
-            <div className="text-[11.5px] text-stone-500">Est. operating cost saved</div>
-            <div className="mt-1 text-[22px] font-semibold font-mono-data text-emerald-800">
-              ${estSavingsUsd.toLocaleString()}
-            </div>
-          </div>
-        </div>
+      <div className="grid md:grid-cols-2 gap-6">
+        <BarPanel title="Open queue by department" rows={data.breakdowns.byDepartmentBottlenecks ?? []} />
+        <BarPanel title="Documents by category" rows={data.breakdowns.byIntent} />
+        <BarPanel title="Cases by status" rows={data.breakdowns.byCaseStatus} />
+        <BarPanel title="Documents by intake source" rows={data.breakdowns.byChannel} />
       </div>
 
-      {/* Operational Breakdowns */}
-      <div className="grid md:grid-cols-2 gap-4">
-        <BarCard
-          title="Open Queue by Department"
-          rows={data.breakdowns.byDepartmentBottlenecks ?? []}
-          barColor="bg-amber-600"
-        />
-        <BarCard
-          title="Documents by Category"
-          rows={data.breakdowns.byIntent}
-          barColor="bg-blue-600"
-        />
-        <BarCard
-          title="Cases by Status"
-          rows={data.breakdowns.byCaseStatus}
-          barColor="bg-emerald-600"
-        />
-        <BarCard
-          title="Documents by Intake Source"
-          rows={data.breakdowns.byChannel}
-          barColor="bg-violet-600"
-        />
-      </div>
-
-      {/* Collapsible System Telemetry (kept out of primary executive view) */}
-      <details className="rounded-xl border border-stone-200 bg-white p-4 text-[12.5px]">
-        <summary className="font-medium text-stone-700 cursor-pointer">
-          System processing telemetry (advanced)
-        </summary>
-        <div className="mt-3 grid sm:grid-cols-3 gap-3 text-[12px] text-stone-600 font-mono-data">
-          <div>Processing success: {k.processingSuccessRate}%</div>
-          <div>Avg OCR latency: {k.avgLatencyMs}ms / doc</div>
-          <div>Est. local compute: ${k.estimatedCostUsd.toFixed(4)}</div>
-        </div>
+      <details className="panel px-5 py-4 text-[13px]">
+        <summary className="font-medium cursor-pointer rounded">System processing telemetry</summary>
+        <dl className="mt-4 grid sm:grid-cols-3 gap-4">
+          {[
+            ["Processing success", `${k.processingSuccessRate}%`],
+            ["Average OCR latency per document", `${k.avgLatencyMs} ms`],
+            ["Estimated local compute", `$${k.estimatedCostUsd.toFixed(4)}`],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-muted">{label}</dt>
+              <dd className="mt-0.5 font-medium tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </details>
     </div>
   );

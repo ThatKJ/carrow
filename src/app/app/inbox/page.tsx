@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { UploadCloud, Search, AlertTriangle, Copy, SlidersHorizontal } from "lucide-react";
+import { UploadCloud, Search, SlidersHorizontal } from "lucide-react";
 import { StatusBadge, formatDateTime, humanizeLabel } from "@/components/status-badge";
-import { PageSkeleton, EmptyState, AlertBanner } from "@/components/ui";
+import { PageHeader, PageSkeleton, EmptyState, AlertBanner, Confidence } from "@/components/ui";
 
 interface DocRow {
   id: string;
@@ -104,39 +104,36 @@ export default function InboxPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-stone-950">
-            Inbox
-          </h1>
-          <p className="text-[13px] text-stone-500 mt-0.5">
-            Drop letters, COIs, PDFs, or emails—Carrow reads key facts and opens a case automatically.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Inbox"
+        description="Drop letters, COIs, PDFs, or emails—Carrow reads key facts and opens a case automatically."
+        actions={
+          <details className="relative group">
+            <summary className="btn btn-secondary list-none [&::-webkit-details-marker]:hidden">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-muted" />
+              Advanced
+            </summary>
+            <div className="absolute left-0 sm:left-auto sm:right-0 top-[calc(100%+8px)] z-20 w-[300px] max-w-[calc(100vw-32px)] p-4 rounded-2xl border border-line bg-white shadow-float animate-subtle">
+              <label htmlFor="pipeline" className="field-label">
+                Extraction engine
+              </label>
+              <select
+                id="pipeline"
+                value={pipelineMode}
+                onChange={(e) =>
+                  setPipelineMode(e.target.value as "carrow_hybrid" | "tesseract_basic")
+                }
+                className="field w-full"
+              >
+                <option value="carrow_hybrid">Carrow Standard (evidence highlights)</option>
+                <option value="tesseract_basic">Plain OCR baseline</option>
+              </select>
+            </div>
+          </details>
+        }
+      />
 
-        <details className="text-[12px] text-stone-600">
-          <summary className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 cursor-pointer list-none">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-stone-400" />
-            Advanced
-          </summary>
-          <div className="mt-2 p-2.5 rounded-lg border border-stone-200 bg-white shadow-sm flex items-center gap-2">
-            <span className="text-stone-500">Extraction engine:</span>
-            <select
-              value={pipelineMode}
-              onChange={(e) =>
-                setPipelineMode(e.target.value as "carrow_hybrid" | "tesseract_basic")
-              }
-              className="px-2 py-1 rounded border border-stone-200 bg-white text-[12px]"
-            >
-              <option value="carrow_hybrid">Carrow Standard (evidence highlights)</option>
-              <option value="tesseract_basic">Plain OCR baseline</option>
-            </select>
-          </div>
-        </details>
-      </div>
-
-      {/* Dropzone */}
       <label
         onDragOver={(e) => {
           e.preventDefault();
@@ -148,25 +145,36 @@ export default function InboxPage() {
           setDragActive(false);
           handleFiles(e.dataTransfer.files);
         }}
-        className={`flex flex-col items-center justify-center gap-1.5 p-6 rounded-xl border border-dashed transition-colors cursor-pointer text-center ${
+        className={`group relative overflow-hidden flex items-center gap-4 sm:gap-5 px-5 sm:px-6 py-6 rounded-[var(--radius-panel)] border border-dashed transition-colors cursor-pointer focus-within:border-ink ${
           dragActive
-            ? "border-blue-600 bg-blue-50/50"
-            : "border-stone-300 bg-white hover:bg-stone-50"
+            ? "border-ink bg-steel-soft"
+            : "border-line-strong bg-surface hover:border-steel hover:bg-steel-soft/60"
         }`}
       >
-        <UploadCloud className="w-6 h-6 text-stone-400" />
-        <span className="text-[13.5px] font-medium text-stone-900">
-          {uploading
-            ? "Reading documents and creating cases…"
-            : "Drop PDFs, scans, photos, or emails here — or click to upload"}
+        <span
+          className={`w-12 h-12 shrink-0 rounded-full bg-white border border-line grid place-items-center transition-transform duration-500 ease-spring ${
+            dragActive ? "scale-110" : "group-hover:-translate-y-0.5"
+          }`}
+        >
+          <UploadCloud className="w-5 h-5" strokeWidth={1.7} />
         </span>
-        <span className="text-[11.5px] text-stone-500">
-          Up to 20 files at once · Automatic duplicate detection & security screening
+        <span className="min-w-0">
+          <span className="block text-[15px] font-medium tracking-[-0.015em]">
+            {uploading
+              ? "Reading documents and creating cases…"
+              : "Drop PDFs, scans, photos, or emails here — or click to upload"}
+          </span>
+          <span className="block mt-1 text-[13px] leading-[1.5] text-muted">
+            Up to 20 files at once, with automatic duplicate detection and security screening.
+          </span>
         </span>
+        {uploading && (
+          <span className="absolute inset-x-0 bottom-0 h-[2px] bg-ink animate-pulse" aria-hidden="true" />
+        )}
         <input
           type="file"
           multiple
-          className="hidden"
+          className="sr-only"
           accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.eml"
           disabled={uploading}
           onChange={(e) => {
@@ -179,21 +187,22 @@ export default function InboxPage() {
       {uploadMsg && <AlertBanner tone="success">{uploadMsg}</AlertBanner>}
       {uploadErr && <AlertBanner tone="error">{uploadErr}</AlertBanner>}
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px] sm:max-w-[340px]">
-          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5">
+        <div className="relative col-span-2 sm:w-[320px]">
+          <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.7} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search documents or case #…"
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-200 bg-white text-[13px]"
+            aria-label="Search documents or case number"
+            placeholder="Search documents or case #"
+            className="field w-full pl-9"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[12.5px]"
+          aria-label="Filter by status"
+          className="field"
         >
           <option value="all">All statuses</option>
           <option value="needs_review">Needs review</option>
@@ -205,7 +214,8 @@ export default function InboxPage() {
         <select
           value={securityFilter}
           onChange={(e) => setSecurityFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[12.5px]"
+          aria-label="Filter by security alerts"
+          className="field"
         >
           <option value="all">All items</option>
           <option value="flagged">Security alerts only</option>
@@ -221,132 +231,105 @@ export default function InboxPage() {
         />
       ) : (
         <>
-          {/* Mobile Card Layout (zero horizontal overflow) */}
-          <div className="md:hidden space-y-2.5">
+          {/* Mobile */}
+          <div className="md:hidden panel overflow-hidden divide-y divide-line">
             {docs.map((d) => {
               const flags = JSON.parse(d.security_flags_json || "[]") as Array<{ code: string }>;
               return (
-                <div
-                  key={d.id}
-                  className="p-3.5 rounded-xl border border-stone-200 bg-white space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <Link
-                      href={`/app/documents/${d.id}`}
-                      className="text-[13.5px] font-medium text-stone-950 leading-snug break-words min-w-0"
-                    >
-                      {d.case_title || humanizeLabel(d.intent)}
-                    </Link>
-                    <StatusBadge value={d.status} />
-                  </div>
-                  <div className="text-[11.5px] text-stone-500 truncate font-mono-data">
+                <div key={d.id} className="px-4 py-4">
+                  <Link
+                    href={`/app/documents/${d.id}`}
+                    className="block text-[15px] font-medium leading-[1.35] tracking-[-0.012em] break-words"
+                  >
+                    {d.case_title || humanizeLabel(d.intent)}
+                  </Link>
+                  <div className="mt-1 text-[12px] text-muted truncate font-mono-data">
                     {d.filename}
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-stone-500">
-                    <div className="flex items-center gap-2">
-                      {d.case_id && (
-                        <Link
-                          href={`/app/cases/${d.case_id}`}
-                          className="font-mono-data text-blue-700 font-medium"
-                        >
-                          {d.case_number}
-                        </Link>
-                      )}
-                      <span>· {humanizeLabel(d.channel)}</span>
-                      {flags.length > 0 && (
-                        <span className="text-rose-700 font-medium">· Security alert</span>
-                      )}
-                    </div>
-                    <span>{formatDateTime(d.created_at)}</span>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12.5px] text-muted">
+                    <StatusBadge value={d.status} />
+                    {flags.length > 0 && (
+                      <span className="text-rose-700 font-medium">Security alert</span>
+                    )}
+                    {d.duplicate_of_id && <span>Duplicate</span>}
+                    {d.case_id && (
+                      <Link
+                        href={`/app/cases/${d.case_id}`}
+                        className="text-link font-mono-data text-[12px]"
+                      >
+                        {d.case_number}
+                      </Link>
+                    )}
+                    <span className="ml-auto tabular-nums">{formatDateTime(d.created_at)}</span>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block rounded-xl border border-stone-200 bg-white overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
-              <thead className="bg-stone-50/80 border-b border-stone-200 text-[11px] uppercase tracking-wider text-stone-500">
+          {/* Desktop */}
+          <div className="hidden md:block panel overflow-x-auto">
+            <table className="w-full text-[13px]">
+              <thead className="border-b border-line">
                 <tr>
-                  <th className="py-2.5 px-4 font-medium">Correspondence</th>
-                  <th className="py-2.5 px-3 font-medium">Status</th>
-                  <th className="py-2.5 px-3 font-medium">Category</th>
-                  <th className="py-2.5 px-3 font-medium">Confidence</th>
-                  <th className="py-2.5 px-3 font-medium">Case</th>
-                  <th className="py-2.5 px-3 font-medium">Source</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Received</th>
+                  <th className="th pl-5">Correspondence</th>
+                  <th className="th">Status</th>
+                  <th className="th hidden lg:table-cell">Category</th>
+                  <th className="th">Confidence</th>
+                  <th className="th">Case</th>
+                  <th className="th hidden xl:table-cell">Source</th>
+                  <th className="th pr-5 !text-right">Received</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100">
+              <tbody className="divide-y divide-line">
                 {docs.map((d) => {
                   const flags = JSON.parse(d.security_flags_json || "[]") as Array<{
                     code: string;
                   }>;
                   return (
-                    <tr key={d.id} className="hover:bg-stone-50/70 transition-colors">
-                      <td className="py-3 px-4">
+                    <tr key={d.id} className="row-hover">
+                      <td className="py-3.5 pl-5 pr-3 max-w-0 w-[42%]">
                         <Link
                           href={`/app/documents/${d.id}`}
-                          className="font-medium text-stone-950 hover:text-blue-700 transition-colors flex items-center gap-2"
+                          className="block truncate text-[14px] font-medium tracking-[-0.01em] hover:underline underline-offset-4 decoration-line-strong"
                         >
-                          <span className="truncate max-w-[420px]">
-                            {d.case_title || d.filename}
+                          {d.case_title || d.filename}
+                        </Link>
+                        <div className="mt-0.5 flex items-center gap-2.5 text-[12px] text-muted">
+                          <span className="font-mono-data truncate">{d.filename}</span>
+                          <span className="shrink-0">
+                            {d.page_count} {d.page_count === 1 ? "page" : "pages"}
                           </span>
                           {d.duplicate_of_id && (
-                            <span
-                              title="Duplicate copy"
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-[10px] font-medium text-stone-600"
-                            >
-                              <Copy className="w-2.5 h-2.5" /> Duplicate
-                            </span>
+                            <span className="shrink-0 text-ink-soft font-medium">Duplicate</span>
                           )}
                           {flags.length > 0 && (
-                            <span
-                              title="Security alert"
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-medium text-rose-700"
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5" /> Alert
-                            </span>
+                            <span className="shrink-0 text-rose-700 font-medium">Security alert</span>
                           )}
-                        </Link>
-                        <div className="text-[11px] text-stone-400 font-mono-data mt-0.5">
-                          {d.filename} · {d.page_count} {d.page_count === 1 ? "page" : "pages"}
                         </div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3.5 px-3">
                         <StatusBadge value={d.status} />
                       </td>
-                      <td className="py-3 px-3 text-[12.5px] text-stone-700">
+                      <td className="py-3.5 px-3 text-ink-soft whitespace-nowrap hidden lg:table-cell">
                         {humanizeLabel(d.intent)}
                       </td>
-                      <td className="py-3 px-3 font-mono-data text-[12px]">
-                        <span
-                          className={
-                            d.overall_confidence >= 0.72
-                              ? "text-emerald-700"
-                              : "text-amber-700"
-                          }
-                        >
-                          {Math.round(d.overall_confidence * 100)}%
-                        </span>
+                      <td className="py-3.5 px-3">
+                        <Confidence value={d.overall_confidence} />
                       </td>
-                      <td className="py-3 px-3 font-mono-data text-[12px]">
+                      <td className="py-3.5 px-3 font-mono-data text-[12px] whitespace-nowrap">
                         {d.case_id ? (
-                          <Link
-                            href={`/app/cases/${d.case_id}`}
-                            className="text-blue-700 hover:underline font-medium"
-                          >
+                          <Link href={`/app/cases/${d.case_id}`} className="text-link">
                             {d.case_number}
                           </Link>
                         ) : (
-                          <span className="text-stone-400">—</span>
+                          <span className="text-muted">—</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-[12px] text-stone-600">
+                      <td className="py-3.5 px-3 text-ink-soft hidden xl:table-cell">
                         {humanizeLabel(d.channel)}
                       </td>
-                      <td className="py-3 px-4 text-right text-[11.5px] text-stone-500 whitespace-nowrap">
+                      <td className="py-3.5 pl-3 pr-5 text-right text-muted tabular-nums whitespace-nowrap">
                         {formatDateTime(d.created_at)}
                       </td>
                     </tr>

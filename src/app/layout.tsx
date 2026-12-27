@@ -28,7 +28,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${dmMono.variable}`}>
-      <body className="font-sans bg-white text-[#030712] selection:bg-[#EBF3FA] selection:text-[#030712]">
+      <body className="font-sans bg-white text-ink selection:bg-steel-soft selection:text-ink">
         {children}
       </body>
     </html>

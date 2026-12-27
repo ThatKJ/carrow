@@ -1,31 +1,44 @@
 import React from "react";
 
-const STYLES: Record<string, string> = {
-  // document & case statuses
-  verified: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-  approved: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-  closed: "bg-stone-100 text-stone-700 border-stone-200",
-  resolved: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-  extracted: "bg-blue-50 text-blue-800 border-blue-200/80",
-  open: "bg-blue-50 text-blue-800 border-blue-200/80",
-  in_review: "bg-amber-50 text-amber-800 border-amber-200/80",
-  needs_review: "bg-amber-50 text-amber-800 border-amber-200/80",
-  pending: "bg-amber-50 text-amber-800 border-amber-200/80",
-  awaiting_approval: "bg-amber-50 text-amber-800 border-amber-200/80",
-  awaiting_external: "bg-violet-50 text-violet-800 border-violet-200/80",
-  active: "bg-violet-50 text-violet-800 border-violet-200/80",
-  submitted: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-  quarantined: "bg-rose-50 text-rose-800 border-rose-200/80",
-  rejected: "bg-rose-50 text-rose-800 border-rose-200/80",
-  revoked: "bg-stone-100 text-stone-500 border-stone-200",
-  expired: "bg-stone-100 text-stone-500 border-stone-200",
-  failed: "bg-rose-50 text-rose-800 border-rose-200/80",
-  processing: "bg-stone-100 text-stone-700 border-stone-200",
-  // priorities
-  critical: "bg-rose-50 text-rose-800 border-rose-200/80",
-  high: "bg-amber-50 text-amber-800 border-amber-200/80",
-  normal: "bg-stone-50 text-stone-700 border-stone-200",
-  low: "bg-stone-50 text-stone-500 border-stone-200",
+type Tone = "neutral" | "quiet" | "sky" | "attention" | "risk" | "good";
+
+/**
+ * Colour is reserved for states that change what someone should do next.
+ * Every badge keeps a text label, so colour is never the only signal.
+ */
+const TONES: Record<string, Tone> = {
+  verified: "good",
+  approved: "good",
+  resolved: "good",
+  submitted: "good",
+  closed: "good",
+  extracted: "neutral",
+  open: "neutral",
+  processing: "quiet",
+  in_review: "attention",
+  needs_review: "attention",
+  pending: "attention",
+  awaiting_approval: "attention",
+  awaiting_external: "sky",
+  active: "sky",
+  quarantined: "risk",
+  rejected: "risk",
+  failed: "risk",
+  revoked: "quiet",
+  expired: "quiet",
+  critical: "risk",
+  high: "attention",
+  normal: "neutral",
+  low: "quiet",
+};
+
+const TONE_STYLES: Record<Tone, { cls: string; dot: string }> = {
+  neutral: { cls: "border-line text-ink-soft bg-white", dot: "bg-ink" },
+  quiet: { cls: "border-line text-muted bg-white", dot: "bg-line-strong" },
+  sky: { cls: "border-steel/50 text-ink-soft bg-steel-soft/70", dot: "bg-steel" },
+  attention: { cls: "border-amber-200 text-amber-900 bg-amber-50/70", dot: "bg-amber-500" },
+  risk: { cls: "border-rose-200 text-rose-800 bg-rose-50/70", dot: "bg-rose-600" },
+  good: { cls: "border-emerald-200 text-emerald-900 bg-emerald-50/60", dot: "bg-emerald-600" },
 };
 
 const HUMAN_LABELS: Record<string, string> = {
@@ -108,15 +121,47 @@ export function StatusBadge({
   value: string;
   label?: string;
 }) {
-  const cls = STYLES[value] ?? "bg-stone-50 text-stone-700 border-stone-200";
+  const tone = TONE_STYLES[TONES[value] ?? "neutral"];
   const text = label ?? humanizeLabel(value);
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-medium whitespace-nowrap ${cls}`}
+      className={`inline-flex items-center gap-1.5 h-[22px] px-2 rounded-full border text-[11.5px] font-medium whitespace-nowrap ${tone.cls}`}
     >
+      <span className={`w-[5px] h-[5px] rounded-full shrink-0 ${tone.dot}`} aria-hidden="true" />
       {text}
     </span>
   );
+}
+
+/** Priority as plain weighted text: only high and critical earn emphasis. */
+export function PriorityLabel({ value }: { value: string }) {
+  const cls =
+    value === "critical"
+      ? "text-rose-700 font-medium"
+      : value === "high"
+        ? "text-amber-800 font-medium"
+        : "text-muted";
+  return <span className={`text-[12.5px] ${cls}`}>{humanizeLabel(value)}</span>;
+}
+
+/** "Due Jan 15" / "3d overdue" relative to now. */
+export function dueLabel(
+  iso: string | null | undefined,
+  status?: string
+): { text: string; overdue: boolean } {
+  if (!iso) return { text: "No deadline", overdue: false };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { text: iso, overdue: false };
+  const done = status === "closed" || status === "resolved";
+  const diff = d.getTime() - Date.now();
+  if (!done && diff < 0) {
+    const days = Math.floor(-diff / 86_400_000);
+    return { text: days < 1 ? "Overdue today" : `${days}d overdue`, overdue: true };
+  }
+  return {
+    text: `${done ? "" : "Due "}${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+    overdue: false,
+  };
 }
 
 export function formatShortDate(iso: string | null | undefined): string {
